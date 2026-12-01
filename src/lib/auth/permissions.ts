@@ -32,6 +32,11 @@ export const PERMISSION_GROUPS = [
       { key: "visit.create", label: "Add visits and check patients in" },
       { key: "visit.edit", label: "Edit visits that are not Cleared yet" },
       {
+        key: "procedure.type_custom",
+        label: "Type a procedure that is not on the price list",
+        hint: "Owners and admins by default. Everyone else picks procedures from the price list only. A typed name earns no commission until it is linked on the Commissions page.",
+      },
+      {
         key: "visit.edit_cleared",
         label: "Edit Cleared transactions",
         hint: "Owners and admins by default; only an owner, admin or the superuser can give it. A checked (locked) visit has to be unlocked first. Every change is in the audit trail.",
@@ -172,6 +177,9 @@ const OWNER_ADMIN = ["owner", "admin"] as const;
 const DEFAULT_ROLES: Record<Permission, readonly UserRole[]> = {
   "visit.create": EVERYONE,
   "visit.edit": EVERYONE,
+  // Typing a one-off procedure name instead of picking it from the price
+  // list (clinic decision, December 2026): fewer misspelt procedures.
+  "procedure.type_custom": OWNER_ADMIN,
   // Admin and higher by default (clinic decision, November 2026); anyone
   // else only when it is ticked for them under Manage -> Access.
   "visit.edit_cleared": OWNER_ADMIN,

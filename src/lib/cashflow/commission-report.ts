@@ -40,6 +40,11 @@ export type CommissionRow = {
    * Blank when the dentist has no rate for the procedure.
    */
   rateLabel?: string;
+  /**
+   * Why a line has no rate (only when `rateLabel` is blank), e.g. "Not on
+   * the price list" or "Dentist has no tier", so it can be fixed.
+   */
+  noRateReason?: string;
 };
 
 export const NO_RATE_TEXT = "No rate set";
@@ -47,7 +52,7 @@ export const NO_RATE_TEXT = "No rate set";
 /** The Rate column: the rate used, or "No rate set" so a missing rate stands out. */
 export function rateText(row: CommissionRow): string {
   if (row.rateLabel !== undefined) {
-    return row.rateLabel || NO_RATE_TEXT;
+    return row.rateLabel || row.noRateReason || NO_RATE_TEXT;
   }
   const percent = effectivePercent(row);
   if (!isHmoPayment(row.paymentType)) return percent;

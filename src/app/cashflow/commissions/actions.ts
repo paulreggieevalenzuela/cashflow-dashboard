@@ -32,6 +32,7 @@ import {
 } from "@/lib/db/commission-recalc";
 import { getUserById } from "@/lib/db/users";
 import { getProcedureById } from "@/lib/db/procedures";
+import { linkUnlinkedProcedure } from "@/lib/db/unlinked-procedures";
 
 type ActionResult =
   | { ok: true; notice?: string }
@@ -393,5 +394,52 @@ export async function recalculateAllCommissionsAction(): Promise<ActionResult> {
         : `Recalculated ${result.lines} lines: ${result.changed} changed (${
             result.difference >= 0 ? "+" : "−"
           }${peso.format(Math.abs(round2(result.difference)))} in total).`,
+  };
+}
+
+/**
+ * Links every saved line typed with a procedure name that is not on the
+ * price list ("Loss Bracket") to a procedure that is ("Lost Bracket"), then
+ * works out those lines' commission. The name on the receipt is not changed.
+ */
+export async function linkUnlinkedProcedureAction(input: {
+  name: string;
+  procedureId: string;
+}): Promise<ActionResult> {
+  const guard = await requireManager();
+  if (!guard.ok) return guard;
+  const name = (input.name ?? "").trim();
+  if (!name) return { ok: false, message: "Choose a procedure name to link." };
+  const procedure = await getProcedureById(input.procedureId);
+  if (!procedure) return { ok: false, message: "Choose a procedure from the price list." };
+
+  const linked = await linkUnlinkedProcedure(name, procedure.id);
+  if (linked === 0) {
+    revalidate();
+    return { ok: false, message: `No unlinked lines named “${name}” are left.` };
+  }
+  const result = await recalc({ procedureIds: [procedure.id] });
+  await logAudit({
+    action: "commission.procedure_linked",
+    entityType: "commission",
+    entityId: procedure.id,
+    summary: `${guard.actor.name} linked ${linked} line${linked === 1 ? "" : "s"} named “${name}” to ${procedure.name}${
+      result ? ` · ${recalcSummary(result)}` : ""
+    }`,
+    changes: [{ field: `“${name}” · procedure`, from: "Not on the price list", to: procedure.name }],
+    actor: guard.actor,
+  });
+  revalidate();
+  return {
+    ok: true,
+    notice: result
+      ? `Linked ${linked} line${linked === 1 ? "" : "s"} named “${name}” to ${procedure.name}. ${
+          result.changed === 0
+            ? "No commission changed (check the dentist's tier and the rate for this procedure)."
+            : `Commission updated on ${result.changed} line${result.changed === 1 ? "" : "s"} (${
+                result.difference >= 0 ? "+" : "−"
+              }${peso.format(Math.abs(round2(result.difference)))} in total).`
+        }`
+      : `Linked ${linked} line${linked === 1 ? "" : "s"}, but the commissions could not be updated. Press Recalculate all commissions.`,
   };
 }

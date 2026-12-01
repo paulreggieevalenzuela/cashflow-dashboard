@@ -57,6 +57,7 @@ import type { Branch } from "@/lib/db/branches";
 import type { DiscountTypeOption } from "@/lib/db/discount-types";
 import type { Invoice } from "@/lib/db/invoices";
 import type { ProcedureOption } from "@/lib/db/procedures";
+import { useCan } from "@/components/cashflow/capabilities-context";
 
 const currencyFormatter = new Intl.NumberFormat("en-PH", {
   style: "currency",
@@ -455,6 +456,9 @@ type TransactionFormProps = {
 
 export function TransactionForm(props: TransactionFormProps) {
   const branchPolicy = useBranchPolicy();
+  // Procedures come from the price list; typing a one-off name needs the
+  // "Type a procedure not on the price list" privilege.
+  const mayTypeProcedure = useCan("procedure.type_custom");
   const mode = props.mode ?? "create";
   const router = useRouter();
   const editingInvoiceId = props.mode === "edit" ? props.invoice.id : undefined;
@@ -1378,13 +1382,28 @@ export function TransactionForm(props: TransactionFormProps) {
                     )}
                   </div>
 
-                  <ProcedureCombobox
-                    value={line.procedure}
-                    options={procedureOptions.map((option) => option.name)}
-                    onChange={(value) => handleProcedureChange(index, value)}
-                    error={err("procedure")}
-                    required
-                  />
+                  <div className="flex flex-col gap-1.5">
+                    <ProcedureCombobox
+                      value={line.procedure}
+                      options={procedureOptions.map((option) => option.name)}
+                      onChange={(value) => handleProcedureChange(index, value)}
+                      error={err("procedure")}
+                      required
+                      allowCustom={mayTypeProcedure}
+                    />
+                    {line.procedure.trim() !== "" &&
+                      !procedureOptions.some(
+                        (option) =>
+                          option.name.trim().toLowerCase() ===
+                          line.procedure.trim().toLowerCase(),
+                      ) && (
+                        <p className="text-xs text-amber-700 dark:text-amber-400">
+                          Not on the price list, so this line earns the
+                          dentist no commission. Pick the procedure from the
+                          list if it is there.
+                        </p>
+                      )}
+                  </div>
 
                   <div className="flex flex-col gap-1.5">
                     <FormField

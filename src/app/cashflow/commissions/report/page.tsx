@@ -299,7 +299,7 @@ export default async function CommissionReportPage({
                   <td className="whitespace-nowrap px-3 py-2.5">
                     {row.rateLabel === "" ? (
                       <span className="text-amber-700 dark:text-amber-400">
-                        {NO_RATE_TEXT}
+                        {row.noRateReason ?? NO_RATE_TEXT}
                       </span>
                     ) : (
                       rateText(row) || "—"

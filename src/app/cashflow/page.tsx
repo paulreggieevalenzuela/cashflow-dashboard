@@ -7,6 +7,7 @@ import { getBranchById, listBranches } from "@/lib/db/branches";
 import { getOverviewData } from "@/lib/db/overview";
 import { getOverviewOps } from "@/lib/db/overview-ops";
 import { getSalesTarget } from "@/lib/db/targets";
+import { isYearMonth, monthOf, monthRange } from "@/lib/cashflow/month-range";
 
 /**
  * The Overview. Every figure is added up by the database and only the
@@ -14,8 +15,12 @@ import { getSalesTarget } from "@/lib/db/targets";
  * someone with no branch, sees all branches; anyone else sees their own
  * branch only, like the Day end report.
  */
-export default async function CashflowPage() {
-  const session = await auth();
+export default async function CashflowPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ month?: string }>;
+}) {
+  const [session, params] = await Promise.all([auth(), searchParams]);
   const isAdmin = session?.user.role === "admin";
   // Owners and admins see every clinic. Anyone else sees their home clinic
   // (the first one ticked for them), or everything when none is ticked.
@@ -29,7 +34,19 @@ export default async function CashflowPage() {
 
   // "Today" on the clinic's calendar (Manila), parsed as a local date so the
   // current month / quarter / year do not depend on the server's time zone.
-  const referenceDate = new Date(`${todayInManila()}T00:00:00`);
+  // `?month=YYYY-MM` shows an earlier month (or its quarter / year): the
+  // figures are worked out as on that month's last day. The "Right now"
+  // cards always stay on today.
+  const today = todayInManila();
+  const thisMonth = monthOf(today);
+  const viewMonth =
+    isYearMonth(params.month) && params.month < thisMonth && params.month >= "2000-01"
+      ? params.month
+      : null;
+  const referenceDate = new Date(
+    `${viewMonth ? monthRange(viewMonth).to : today}T00:00:00`,
+  );
+  const todayDate = new Date(`${today}T00:00:00`);
   const periodKeys = currentPeriodKeys(referenceDate);
 
   // The approval card is for people who give a check.
@@ -39,7 +56,7 @@ export default async function CashflowPage() {
   const [data, ops, branches, branch, monthTarget, quarterTarget, yearTarget] =
     await Promise.all([
       getOverviewData({ branchId, referenceDate }),
-      getOverviewOps({ branchId, referenceDate, withApprovals }),
+      getOverviewOps({ branchId, referenceDate: todayDate, withApprovals }),
       listBranches(),
       branchId ? getBranchById(branchId) : Promise.resolve(undefined),
       // The clinic-wide targets are not compared with one branch's figures.
@@ -52,7 +69,8 @@ export default async function CashflowPage() {
     <CashflowOverview
       data={data}
       ops={ops}
-      today={todayInManila()}
+      today={today}
+      viewMonth={viewMonth}
       userName={session?.user.name ?? session?.user.email ?? undefined}
       targets={
         branchId

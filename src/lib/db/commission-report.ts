@@ -10,8 +10,26 @@ import {
 } from "@/lib/cashflow/commission-report";
 import { round2 } from "@/lib/cashflow/pricing";
 import { splitCommission, TRANSFER_SHARE_PERCENT } from "@/lib/cashflow/commission-split";
-import { commissionForLine } from "@/lib/cashflow/commission-calc";
+import {
+  commissionForLine,
+  type CommissionRateMaps,
+} from "@/lib/cashflow/commission-calc";
 import { loadCommissionRateMaps } from "@/lib/db/commission-recalc";
+
+/** Why a line has no rate, in the words the Rate column shows. */
+export function noRateReason(
+  maps: CommissionRateMaps,
+  dentistUserId: string | null,
+  procedureId: string | null,
+): string {
+  if (!procedureId) return "Not on the price list";
+  if (!dentistUserId) return "Dentist has no account";
+  const hasOwnRate = maps.individual.has(`${dentistUserId}:${procedureId}`);
+  if (!hasOwnRate && !maps.dentistTier.has(dentistUserId)) {
+    return "Dentist has no tier";
+  }
+  return "No rate set";
+}
 
 /**
  * Every procedure line with a dentist between two visit dates (inclusive),
@@ -97,6 +115,9 @@ export async function getCommissionReport(input: {
     );
     const common = {
       rateLabel,
+      noRateReason: rateLabel
+        ? undefined
+        : noRateReason(maps, row.dentistUserId, row.procedureId),
       date: row.date,
       visitId: row.visitId,
       patientName: row.patientName,

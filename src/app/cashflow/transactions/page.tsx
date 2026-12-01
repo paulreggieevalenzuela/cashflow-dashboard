@@ -23,7 +23,8 @@ import { listProcedureAdminRows } from "@/lib/db/procedure-admin";
 import { listActiveDiscountTypes } from "@/lib/db/discount-types";
 import { listProcedureOptions } from "@/lib/db/procedures";
 import { listPendingRecalls } from "@/lib/db/recalls";
-import { listTransactionsPage } from "@/lib/db/transactions";
+import { getTransactionsTotals, listTransactionsPage } from "@/lib/db/transactions";
+import { todayInManila } from "@/lib/cashflow/visit-status";
 import {
   ALL_BRANCHES,
   buildTransactionsSearch,
@@ -155,27 +156,32 @@ export default async function TransactionsPage({
   };
   const offset = (query.page - 1) * query.pageSize;
 
+  const filter = {
+    q: query.q,
+    type: query.type,
+    payment: query.payment,
+    dentist: query.dentist,
+    branch: query.branch === ALL_BRANCHES ? undefined : query.branch,
+    from: query.from,
+    to: query.to,
+    checked: query.checked,
+  };
   const [
     { rows, total },
+    totals,
     dentists,
     branches,
     procedures,
     discountTypes,
   ] = await Promise.all([
     listTransactionsPage({
+      ...filter,
       limit: query.pageSize,
       offset,
-      q: query.q,
-      type: query.type,
-      payment: query.payment,
-      dentist: query.dentist,
-      branch: query.branch === ALL_BRANCHES ? undefined : query.branch,
-      from: query.from,
-      to: query.to,
-      checked: query.checked,
       sort: query.sort,
       dir: query.dir,
     }),
+    getTransactionsTotals(filter),
     listDentistUsers(),
     listBranches(),
     listProcedureOptions(),
@@ -211,6 +217,8 @@ export default async function TransactionsPage({
         canEditCleared={can(session, "visit.edit_cleared")}
         query={query}
         total={total}
+        totals={totals}
+        today={todayInManila()}
         totalPages={totalPages}
         dentistOptions={dentists.map((dentist) => dentist.name)}
         branches={branches}

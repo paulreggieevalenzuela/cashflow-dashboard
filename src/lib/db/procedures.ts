@@ -6,6 +6,7 @@ import {
   type VatType,
 } from "@/lib/cashflow/pricing";
 import { db } from "@/lib/db/client";
+import { CHECK_IN_PLACEHOLDER } from "@/lib/cashflow/visit-status";
 import {
   procedurePrices,
   procedures,
@@ -83,6 +84,29 @@ export async function loadProcedureInfoMap(): Promise<Map<string, ProcedureInfo>
       },
     ]),
   );
+}
+
+/**
+ * The procedure names on a visit being saved that are not on the price list
+ * (hidden procedures count as on it), with their line numbers. A line that
+ * keeps the name it was already saved with is left out: an old visit can
+ * still be edited. The check-in placeholder is not a procedure.
+ */
+export async function unlistedProcedureLines(
+  lines: ReadonlyArray<{ id?: string; procedure: string }>,
+  saved: ReadonlyArray<{ id: string; procedure: string }> = [],
+): Promise<Array<{ index: number; name: string }>> {
+  const known = await loadProcedureInfoMap();
+  const savedById = new Map(saved.map((line) => [line.id, line.procedure.trim().toLowerCase()]));
+  const result: Array<{ index: number; name: string }> = [];
+  lines.forEach((line, index) => {
+    const name = line.procedure.trim();
+    const key = name.toLowerCase();
+    if (!name || name === CHECK_IN_PLACEHOLDER || known.has(key)) return;
+    if (line.id && savedById.get(line.id) === key) return;
+    result.push({ index, name });
+  });
+  return result;
 }
 
 /** Every procedure's VAT type on the price list, by id (for commissions). */

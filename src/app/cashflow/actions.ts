@@ -25,6 +25,7 @@ import {
   type Invoice,
 } from "@/lib/db/invoices";
 import type { CashflowTransaction } from "@/lib/cashflow/schema";
+import { unlistedProcedureLines } from "@/lib/db/procedures";
 import { deleteTransaction } from "@/lib/db/transactions";
 import { listPaymentsForInvoice, type Payment } from "@/lib/db/payments";
 import { lineLockMessage, visitLockMessage } from "@/lib/db/transaction-checks";
@@ -76,6 +77,31 @@ function parseInvoiceInput(
 }
 
 type SavedInvoice = { invoiceId: string; firstLineId: string };
+
+/**
+ * Procedures are picked from the price list. Typing a name that is not on
+ * it needs the "Type a procedure not on the price list" privilege (owners
+ * and admins by default); a line that keeps its old name is fine.
+ */
+async function typedProcedureProblem(
+  session: Parameters<typeof can>[0],
+  input: InvoiceInput,
+  saved: ReadonlyArray<{ id: string; procedure: string }> = [],
+): Promise<ActionResult<never> | null> {
+  if (can(session, "procedure.type_custom")) return null;
+  const unlisted = await unlistedProcedureLines(input.lines, saved);
+  if (unlisted.length === 0) return null;
+  const fieldErrors: Record<string, string> = {};
+  for (const line of unlisted) {
+    fieldErrors[`lines.${line.index}.procedure`] =
+      "Pick this procedure from the price list. Ask an owner or admin to add it if it's missing.";
+  }
+  return {
+    ok: false,
+    message: `“${unlisted[0].name}” is not on the price list. Pick the procedure from the list.`,
+    fieldErrors,
+  };
+}
 
 /**
  * Keeps what was typed for the visit's HMO (the patient's company and account
@@ -141,6 +167,11 @@ export async function createInvoiceAction(
     }
   }
 
+  const typed = await typedProcedureProblem(session, parsed.data);
+  if (typed) {
+    return typed;
+  }
+
   const result = await createInvoice(parsed.data, {
     userId: session.user.id,
     userName: session.user.name ?? session.user.email ?? "",
@@ -193,6 +224,15 @@ export async function updateInvoiceAction(
     !isBranchAllowed(policy, parsed.data.branchId)
   ) {
     return { ok: false, message: "You can only use your own clinics." };
+  }
+
+  const typed = await typedProcedureProblem(
+    session,
+    parsed.data,
+    await listLinesForInvoice(invoiceId),
+  );
+  if (typed) {
+    return typed;
   }
 
   const mayEditCleared = can(session, "visit.edit_cleared");

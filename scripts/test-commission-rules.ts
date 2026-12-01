@@ -82,6 +82,30 @@ async function main() {
   check("unlinked line: name rule (Consultation = Non-VAT)", calc.commissionForLine({ ...line, procedureId: "P9", procedure: "Consultation" }, { ...vatMaps, tier: new Map([["1:P9", tier10]]) }).main === 112);
   check("PWD line on a VAT procedure: still the full amount", calc.commissionForLine({ ...line, procedureId: "P2", vatType: "vat_exempt" }, vatMaps).main === 336);
   check("stored VAT type normalises", pricing.toProcedureVatType("vat") === "vat" && pricing.toProcedureVatType("non_vat") === "non_vat" && pricing.toProcedureVatType("vat_exempt") === "non_vat" && pricing.toProcedureVatType(null) === "non_vat");
+  // HMO Consultation: no commission (clinic, Nov 2026).
+  check("HMO Consultation: ₱0 even with an HMO peso rate", pricing.computeCommission(500, "Maxicare", { ...tier10, hmoPesoValue: 100 }, { procedureName: "Consultation" }) === 0);
+  check("HMO Consultation: Rate column says why", d(500, "Maxicare", tier10, "Consultation") === "None (HMO consultation)");
+  check("Cash Consultation still earns", pricing.computeCommission(500, "Cash", tier10, { procedureName: "Consultation" }) === 50);
+  check("HMO TMJ Consultation is not the plain Consultation", pricing.computeCommission(1120, "Maxicare", tier10, { procedureName: "TMJ Consultation" }) === 100);
+  const { closestProcedure } = await import("../src/lib/db/unlinked-procedures");
+  const plist = [{ id: "a", name: "Lost Bracket" }, { id: "b", name: "Ortho Adj" }, { id: "c", name: "Ortho Installation" }];
+  check("suggestion: Loss Bracket -> Lost Bracket", closestProcedure("Loss Bracket", plist)?.id === "a");
+  check("suggestion: 'ortho-adj ' -> Ortho Adj", closestProcedure("ortho-adj ", plist)?.id === "b");
+  check("suggestion: no guess for Ortho Balance when only Ortho Adj is listed", closestProcedure("Ortho Balance", plist) === undefined);
+  // Names as typed on live visits (Nov 2026) against the clinic's price list.
+  const live = ["Lost Bracket", "Ortho Adj", "Ortho Balance (Old package)", "Ortho Package (Simple Case)", "Plastic Denture - Complete", "Plastic Denture - Partial (Per Arch) 1-3 pontics", "Plastic Denture - Partial 4 pontics up to full", "Porcelain Denture - Partial 1-3 pontics", "Denture Repair", "Retainers (Hawley)-per arch", "Retainers (Invisible)-per arch", "Retainer Repair", "Consultation", "TMJ Consultation"].map((name, i) => ({ id: String(i), name }));
+  const guess = (n: string) => closestProcedure(n, live)?.name;
+  check("suggestion: Ortho Balance -> Ortho Balance (Old package)", guess("Ortho Balance") === "Ortho Balance (Old package)", guess("Ortho Balance"));
+  check("suggestion: long Plastic Denture name -> Partial 4 pontics up to full", guess("Plastic Denture (Partial)- 4 pontics and up to Full (#UPPER, LOWER)") === "Plastic Denture - Partial 4 pontics up to full", guess("Plastic Denture (Partial)- 4 pontics and up to Full (#UPPER, LOWER)"));
+  check("suggestion: no guess for Denture Trial w/balance", guess("Denture Trial w/balance") === undefined, guess("Denture Trial w/balance"));
+  check("suggestion: no guess for Retainers Install W/Balance", guess("Retainers Install W/Balance") === undefined, guess("Retainers Install W/Balance"));
+  check("suggestion: 'Plastic Denture' alone is ambiguous", guess("Plastic Denture") === undefined, guess("Plastic Denture"));
+  check("suggestion: consultation -> Consultation (not TMJ)", guess("consultation") === "Consultation");
+  const { noRateReason } = await import("../src/lib/db/commission-report");
+  check("no-rate reason: not on the price list", noRateReason(maps, "D1", null) === "Not on the price list");
+  check("no-rate reason: dentist without account", noRateReason(maps, null, "P1") === "Dentist has no account");
+  check("no-rate reason: dentist without tier", noRateReason(maps, "D9", "P1") === "Dentist has no tier");
+  check("no-rate reason: tier has no rate", noRateReason(maps, "D1", "P7") === "No rate set");
   check("price list VAT rule: basic procedures Non-VAT", ["Consultation", "Oral Prophylaxis (SEVERE)", "Temporary Filling", "Permanent Filling (Anterior)", "Simple Tooth Extraction"].every((n) => pricing.procedureVatType(n) === "non_vat"));
   check("price list VAT rule: everything else VAT", ["Ortho Adj", "RCM", "Lost Bracket", "Calcimol", "Reservation Fee", "TMJ Consultation", "Periapical Xray", "Complicated Tooth Extraction w/ suture (silk)"].every((n) => pricing.procedureVatType(n) === "vat"));
   check("Edit Cleared transactions: admin and owner by default", roleDefaults("admin").includes("visit.edit_cleared") && roleDefaults("owner").includes("visit.edit_cleared"));
@@ -131,7 +155,7 @@ async function main() {
     const by = (name: string) => hmoLines.find((l) => l.procedure === name);
     check("1st procedure (OP, Non-VAT, HMO 10%) = ₱25", near(by("Oral Prophylaxis (MILD)")?.commissionAmount, 25), by("Oral Prophylaxis (MILD)"));
     check("2nd procedure (PF, Non-VAT, no HMO rate -> tier 10%) = ₱70", near(by("Permanent Filling (Posterior)")?.commissionAmount, 70), by("Permanent Filling (Posterior)"));
-    check("3rd procedure (Consultation, Non-VAT) = ₱15", near(by("Consultation")?.commissionAmount, 15), by("Consultation"));
+    check("3rd procedure (Consultation on HMO) = ₱0 (no commission on HMO consultations)", near(by("Consultation")?.commissionAmount, 0), by("Consultation"));
 
     // Two procedures on a cash visit.
     const cash = await inv.createInvoice({
@@ -249,6 +273,20 @@ async function main() {
     const r4 = await recalc.recalculateCommissions({});
     const [relinked2] = await db.select().from(transactions).where(eq(transactions.id, tfId));
     check("recalc links an unlinked dentist by name and prices the line", relinked2.dentistUserId === tfLine.dentistUserId && Number(relinked2.commissionAmount) === 250 && r4.linked >= 1, { d: relinked2.dentistUserId, c: relinked2.commissionAmount, r4 });
+
+    // A line typed "Loss Bracket" (not on the price list) earns ₱0 until it
+    // is linked to Lost Bracket; then it earns Lost Bracket's tier rate and
+    // keeps its name.
+    const unlinkedLib = await import("../src/lib/db/unlinked-procedures");
+    const [lostBracket] = await db.select().from(procedures).where(eq(procedures.name, "Lost Bracket"));
+    await db.execute(sql`update transactions set procedure = 'Loss Bracket', procedure_id = null, commission_amount = 0, payment_type = 'GCash', amount_paid = 500 where id = ${tfId}`);
+    const listed = (await unlinkedLib.listUnlinkedProcedures()).find((u) => u.name === "Loss Bracket");
+    check("unlinked list shows 'Loss Bracket' with its suggestion", !!listed && listed.lines >= 1 && listed.suggestionName === "Lost Bracket", listed);
+    const linkedCount = await unlinkedLib.linkUnlinkedProcedure("  loss bracket ", lostBracket.id);
+    const r6 = await recalc.recalculateCommissions({ procedureIds: [lostBracket.id] });
+    const [lb] = await db.select().from(transactions).where(eq(transactions.id, tfId));
+    check("linking: line linked, name kept, commission worked out (₱500 VAT at 20% = ₱89.29)", linkedCount >= 1 && lb.procedureId === lostBracket.id && lb.procedure === "Loss Bracket" && Number(lb.commissionAmount) === 89.29 && r6.changed >= 1, { linkedCount, p: lb.procedure, c: lb.commissionAmount });
+    check("linking: name gone from the unlinked list", !(await unlinkedLib.listUnlinkedProcedures()).some((u) => u.name === "Loss Bracket"));
 
     // Audit page: paging and search.
     const marker = `zzaudit${Date.now()}`;
