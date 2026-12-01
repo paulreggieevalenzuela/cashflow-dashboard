@@ -27,6 +27,7 @@ export function ProcedureCombobox({
   required,
   label = "Procedure",
   entityName = "procedure",
+  allowCustom = true,
 }: {
   value: string;
   options: string[];
@@ -35,6 +36,12 @@ export function ProcedureCombobox({
   required?: boolean;
   label?: string;
   entityName?: string;
+  /**
+   * False: only a name from `options` can be chosen. Text that matches none
+   * is not kept (the field goes back to the last choice). Used for
+   * procedures unless the person may type one that isn't on the price list.
+   */
+  allowCustom?: boolean;
 }) {
   const inputId = useId();
   const listboxId = `${inputId}-listbox`;
@@ -60,8 +67,10 @@ export function ProcedureCombobox({
   // ref (kept current on every render) lets that handler read the latest
   // typed text without re-subscribing constantly.
   const queryRef = useRef(query);
+  const valueRef = useRef(value);
   useEffect(() => {
     queryRef.current = query;
+    valueRef.current = value;
   });
 
   const filtered = useMemo(() => {
@@ -74,8 +83,24 @@ export function ProcedureCombobox({
   const hasExactMatch = options.some(
     (option) => option.toLowerCase() === trimmed.toLowerCase(),
   );
-  const showCreateOption = trimmed.length > 0 && !hasExactMatch;
+  const showCreateOption = allowCustom && trimmed.length > 0 && !hasExactMatch;
   const optionCount = filtered.length + (showCreateOption ? 1 : 0);
+  const noMatch = !allowCustom && trimmed.length > 0 && filtered.length === 0;
+
+  /** What leaving the field keeps: the typed text, or (list only) the
+   * matching option, else the last choice. */
+  function committedText(text: string): string {
+    const typed = text.trim();
+    if (allowCustom || !typed) return typed;
+    const match = options.find(
+      (option) => option.toLowerCase() === typed.toLowerCase(),
+    );
+    return match ?? valueRef.current;
+  }
+  const committedTextRef = useRef(committedText);
+  useEffect(() => {
+    committedTextRef.current = committedText;
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -87,8 +112,11 @@ export function ProcedureCombobox({
       ) {
         setIsOpen(false);
         // Clicking away commits whatever was typed (free text is allowed),
-        // same as a plain text field would on blur.
-        onChange(queryRef.current.trim());
+        // same as a plain text field would on blur. List only: a name that
+        // isn't on the list is dropped and the last choice comes back.
+        const kept = committedTextRef.current(queryRef.current);
+        setQuery(kept);
+        onChange(kept);
       }
     }
 
@@ -163,10 +191,20 @@ export function ProcedureCombobox({
           }}
           onFocus={() => setIsOpen(true)}
           onKeyDown={handleKeyDown}
+          onBlur={() => {
+            // Tabbing away (keyboard): same rule as clicking away.
+            if (!allowCustom) {
+              const kept = committedText(query);
+              if (kept !== query) setQuery(kept);
+              if (kept !== value) onChange(kept);
+            }
+          }}
           placeholder={
-            options.length > 0
-              ? `Search or type a ${entityName}`
-              : `Type a ${entityName} name`
+            !allowCustom
+              ? `Search the price list`
+              : options.length > 0
+                ? `Search or type a ${entityName}`
+                : `Type a ${entityName} name`
           }
           className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-zinc-900 shadow-sm outline-none transition-colors placeholder:text-zinc-400 focus:ring-2 focus:ring-offset-0 dark:bg-zinc-900 dark:text-zinc-50 ${
             error
@@ -175,6 +213,14 @@ export function ProcedureCombobox({
           }`}
         />
 
+        {isOpen && noMatch && (
+          <p
+            id={listboxId}
+            className="absolute z-20 mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-sm text-zinc-500 shadow-lg dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+          >
+            Not on the price list. Ask an owner or admin to add it.
+          </p>
+        )}
         {isOpen && optionCount > 0 && (
           <ul
             id={listboxId}
@@ -226,7 +272,9 @@ export function ProcedureCombobox({
         {options.length === 0
           ? `No ${entityName}s yet — type a name to add the first one.`
           : entityName === "procedure"
-            ? "Pick a procedure from the price list."
+            ? allowCustom
+              ? "Pick a procedure from the price list."
+              : "Pick a procedure from the price list (typing a new name is turned off)."
             : `Type to search, or add a new ${entityName} if it isn't listed.`}
       </p>
       {error && (

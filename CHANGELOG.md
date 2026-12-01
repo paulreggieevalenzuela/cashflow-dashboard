@@ -4,9 +4,36 @@ All notable changes to the ADT Dental Clinic Cashflow app. The version is in
 `package.json` and `src/lib/cashflow/version.ts` (shown at the foot of the Help
 page). Newest first.
 
+## 0.12.0 — 2026-12-01
+
+Monthly collected sales, totals on the Transactions list, and procedures picked from the price list.
+
+### Added
+
+- **Month picker on the Overview.** Pick any earlier month: every card (and
+  the Quarterly / Annual views) shows that month, quarter or year, by branch.
+  "Back to this month" returns. The "Right now" cards stay on today.
+- **Collected** on the Overview: payments received in the period (by the day
+  they were paid, Manila time), next to Amount paid (billed on visits) and
+  Net collection.
+- **Totals on the Transactions list**: visits, billed, collected and balance
+  for everything the filters match (every page), with This month / Last
+  month / pick-a-month buttons.
+- **Procedures are picked from the price list.** A name that is not on the
+  list can't be typed any more, on screen or by the server, unless the
+  person has the new privilege **Type a procedure that is not on the price
+  list** (owners and admins by default; Manage → Access). Old visits with
+  such a name can still be edited.
+
+### Unchanged (checked)
+
+- Commission is still worked out on the full billed price when the visit is
+  saved, whether it is paid in full, partly or not yet, and whatever its
+  status (clinic decision, 1 Dec 2026).
+
 ## 0.11.0 — 2026-11-27
 
-VAT or Non-VAT chosen per procedure, installable phone app, and mobile fixes.
+VAT or Non-VAT chosen per procedure, no commission on HMO consultations, a fixer for procedures not on the price list, installable phone app, and mobile fixes.
 
 ### Added
 
@@ -20,6 +47,20 @@ VAT or Non-VAT chosen per procedure, installable phone app, and mobile fixes.
   ("Procedure VAT type changed"). Receipts already issued keep their VAT.
   New lines take the procedure's VAT type; lines not linked to the price list
   still follow the name rule.
+- **No commission on an HMO-paid Consultation** (clinic rule). The Rate column
+  shows "None (HMO consultation)". A cash Consultation still earns; "TMJ
+  Consultation" and other named consultations are not affected.
+- **Procedures not on the price list** (Commissions page): procedure names
+  typed on visits with a dentist that are not on the price list ("Loss
+  Bracket", "Ortho Balance"...) earned ₱0 with "No rate set". Each name is
+  listed with its lines and total, a close match is suggested ("Loss Bracket"
+  → "Lost Bracket"), and **Link** links every line with that name, works out
+  its commission and logs it. The receipt keeps the name as typed.
+- The Commission report's Rate column says why a line has no rate: "Not on
+  the price list", "Dentist has no account", "Dentist has no tier" or "No
+  rate set" (the tier has no rate for that procedure).
+- The visit form warns when a procedure typed is not on the price list (it
+  earns no commission).
 - **Install as a phone app** (Android: Chrome → Install app; iPhone: Safari →
   Share → Add to Home Screen). Opens full screen on Overview, with shortcuts to
   Queue, Transactions and Day end, and an offline page. No patient or money

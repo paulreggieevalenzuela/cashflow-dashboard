@@ -59,12 +59,19 @@ export type OverviewRaw = {
   patientFirstVisit: Array<{ patientKey: string; firstDate: string }>;
   /** Unique patients on record, all time. */
   allTimePatients: number;
+  /**
+   * Payments received per month (by the date they were paid, Manila time),
+   * whatever the visit date. Missing in older callers: counted as none.
+   */
+  monthlyCollected?: Array<{ ym: YearMonth; total: number }>;
 };
 
 export type PeriodStats = {
   visits: number;
   amountPaid: number;
   netCollection: number;
+  /** Payments received in the period (cash in), whatever the visit date. */
+  collected: number;
   payments: PaymentStat[];
   procedures: { top: ProcedureStat[]; otherCount: number; otherRevenue: number };
   expenseCategories: ExpenseCategoryStat[];
@@ -124,6 +131,10 @@ function periodStats(
     visits += row.visits;
     amountPaid += row.amountPaid;
     netCollection += row.netCollection;
+  }
+  let collected = 0;
+  for (const row of raw.monthlyCollected ?? []) {
+    if (inPeriod(row.ym)) collected += row.total;
   }
 
   const byPayment = new Map<string, number>();
@@ -185,6 +196,7 @@ function periodStats(
     visits,
     amountPaid,
     netCollection,
+    collected,
     payments,
     procedures: {
       top: sortedProcedures.slice(0, 5),

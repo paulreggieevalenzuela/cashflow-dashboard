@@ -106,6 +106,14 @@ export const NON_VAT_PROCEDURE_NAMES = [
   "Simple Tooth Extraction",
 ] as const;
 
+/**
+ * True for a plain Consultation (not "TMJ Consultation" and the like).
+ * A Consultation paid by an HMO earns the dentist nothing (clinic, Nov 2026).
+ */
+export function isConsultationProcedure(name: string | null | undefined): boolean {
+  return /^\s*consultation\b/i.test(name ?? "");
+}
+
 /** True for the clinic's basic, Non-VAT procedures. */
 export function isNonVatProcedure(name: string | null | undefined): boolean {
   const text = name ?? "";
@@ -179,6 +187,7 @@ export function commissionBase(amount: number, line: CommissionVatInput): number
  *   on purpose stays 0); otherwise the procedure's regular rate (its tier
  *   or own %), so a procedure without an HMO rate does not earn ₱0 on an
  *   HMO visit.
+ * - A Consultation paid by an HMO earns nothing, whatever rate is set.
  * - Nothing set for the dentist and procedure (or only a 0%): the default %
  *   when one is configured, for every procedure except X-rays.
  */
@@ -203,7 +212,15 @@ export function computeCommission(
 export type CommissionDetail = {
   amount: number;
   /** Which part of the rate was used. */
-  basis: "hmo_peso" | "hmo_percent" | "peso" | "percent" | "default" | "none";
+  basis:
+    | "hmo_peso"
+    | "hmo_percent"
+    | "peso"
+    | "percent"
+    | "default"
+    | "none"
+    /** A Consultation paid by an HMO: no commission, whatever the rate. */
+    | "hmo_consultation";
   /** The % or peso figure used (null for "none"). */
   value: number | null;
 };
@@ -224,6 +241,10 @@ export function computeCommissionDetail(
     defaultPercent?: number | null;
   } = {},
 ): CommissionDetail {
+  // Clinic rule (Nov 2026): no commission on an HMO-paid Consultation.
+  if (isHmoPayment(paymentType) && isConsultationProcedure(options.procedureName)) {
+    return { amount: 0, basis: "hmo_consultation", value: null };
+  }
   const base = commissionBase(amount, {
     procedureName: options.procedureName,
     priceListVatType: options.priceListVatType,
@@ -274,6 +295,7 @@ export function describeCommissionDetail(
   detail: Pick<CommissionDetail, "basis" | "value">,
   paymentType?: string | null,
 ): string {
+  if (detail.basis === "hmo_consultation") return "None (HMO consultation)";
   if (detail.basis === "none" || detail.value === null) return "";
   const hmo = isHmoPayment(paymentType) ? " (HMO)" : "";
   const number = Number.isInteger(detail.value)

@@ -1,6 +1,6 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { expenses, transactions } from "@/lib/db/schema";
+import { expenses, invoices, payments, transactions } from "@/lib/db/schema";
 import {
   buildOverviewData,
   type OverviewData,
@@ -54,6 +54,7 @@ export async function getOverviewData(input: {
     yearPatientMonths,
     patientFirstVisit,
     [allTime],
+    monthlyCollected,
   ] = await Promise.all([
     db
       .select({
@@ -142,6 +143,25 @@ export async function getOverviewData(input: {
       })
       .from(transactions)
       .where(and(txBranch, hasName)),
+    // Payments received per month (the day they were paid, in Manila),
+    // whatever the visit date: the clinic's collected sales.
+    db
+      .select({
+        ym: sql<string>`to_char(${payments.paidAt} at time zone 'Asia/Manila', 'YYYY-MM')`,
+        total: sql<string>`coalesce(sum(${payments.amount}), 0)`,
+      })
+      .from(payments)
+      .leftJoin(invoices, eq(invoices.id, payments.invoiceId))
+      .leftJoin(transactions, eq(transactions.id, payments.transactionId))
+      .where(
+        and(
+          sql`(${payments.paidAt} at time zone 'Asia/Manila')::date >= ${yearStart}::date`,
+          input.branchId
+            ? sql`coalesce(${invoices.branchId}, ${transactions.branchId}) = ${input.branchId}`
+            : undefined,
+        ),
+      )
+      .groupBy(sql`1`),
   ]);
 
   const raw: OverviewRaw = {
@@ -184,6 +204,10 @@ export async function getOverviewData(input: {
       firstDate: row.firstDate,
     })),
     allTimePatients: allTime?.value ?? 0,
+    monthlyCollected: monthlyCollected.map((row) => ({
+      ym: row.ym,
+      total: Number(row.total),
+    })),
   };
 
   return buildOverviewData(raw, input.referenceDate);

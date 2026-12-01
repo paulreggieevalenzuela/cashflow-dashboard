@@ -1,6 +1,6 @@
 import { softDeleteLine } from "@/lib/db/deleted-items";
 import { randomInt } from "node:crypto";
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import {
   hqChecksReady,
@@ -15,6 +15,7 @@ import { findDentistUserByName } from "@/lib/db/dentists";
 import { findProcedureByName, getProcedureVatMap } from "@/lib/db/procedures";
 import {
   dentistCommissionRates,
+  payments,
   transactions,
   users,
   type NewTransactionRow,
@@ -126,9 +127,14 @@ export type TransactionsPageQuery = Pick<
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function listTransactionsPage({
-  limit,
-  offset,
+/** The filters of the Transactions list (no paging or sorting). */
+export type TransactionsFilter = Omit<
+  TransactionsPageQuery,
+  "limit" | "offset" | "sort" | "dir"
+>;
+
+/** The list's filters as one WHERE condition (undefined = everything). */
+async function transactionsWhere({
   q,
   type,
   payment,
@@ -137,10 +143,8 @@ export async function listTransactionsPage({
   from,
   to,
   checked,
-  sort = "date",
-  dir = "desc",
-}: TransactionsPageQuery): Promise<TransactionsPage> {
-  const conditions = [];
+}: TransactionsFilter): Promise<SQL | undefined> {
+  const conditions: (SQL | undefined)[] = [];
 
   const search = q?.trim();
   if (search) {
@@ -185,7 +189,17 @@ export async function listTransactionsPage({
     }
   }
 
-  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+  return conditions.length > 0 ? and(...conditions) : undefined;
+}
+
+export async function listTransactionsPage({
+  limit,
+  offset,
+  sort = "date",
+  dir = "desc",
+  ...filter
+}: TransactionsPageQuery): Promise<TransactionsPage> {
+  const whereClause = await transactionsWhere(filter);
 
   const orderFn = dir === "desc" ? desc : asc;
 
@@ -249,6 +263,76 @@ export async function listTransactionsPage({
   });
 
   return { rows, total: totalResult[0]?.count ?? 0 };
+}
+
+/** Money totals of the visits the Transactions list shows (all pages). */
+export type TransactionsTotals = {
+  visits: number;
+  /** What the visits were billed: every procedure line, after discounts. */
+  billed: number;
+  /** Payments recorded on those visits so far (whenever they were paid). */
+  collected: number;
+  /** Still to be paid on those visits. */
+  balance: number;
+};
+
+/**
+ * Billed, collected and balance for every visit matching the list's filters
+ * (not only the page shown). A visit counts whole: all its procedure lines
+ * and all its payments, even when a search matched only one line. Old
+ * imported lines without a visit record were saved as paid, so they count
+ * as collected.
+ */
+export async function getTransactionsTotals(
+  filter: TransactionsFilter,
+): Promise<TransactionsTotals> {
+  const whereClause = await transactionsWhere(filter);
+  const matched = db
+    .selectDistinct({ key: sql<string>`${visitKey}`.as("matched_key") })
+    .from(transactions)
+    .where(whereClause);
+  const perVisit = db
+    .select({
+      invoiceId: sql<string | null>`max(${transactions.invoiceId}::text)`.as("pv_invoice"),
+      due: sql<string>`coalesce(sum(${transactions.amountPaid}), 0)`.as("pv_due"),
+    })
+    .from(transactions)
+    .where(inArray(visitKey, matched))
+    .groupBy(visitKey)
+    .as("per_visit");
+  const paid = db
+    .select({
+      invoiceId: sql<string>`${payments.invoiceId}::text`.as("paid_invoice"),
+      amount: sql<string>`coalesce(sum(${payments.amount}), 0)`.as("paid_amount"),
+    })
+    .from(payments)
+    .where(
+      inArray(
+        payments.invoiceId,
+        db
+          .selectDistinct({ id: transactions.invoiceId })
+          .from(transactions)
+          .where(and(whereClause, isNotNull(transactions.invoiceId))),
+      ),
+    )
+    .groupBy(payments.invoiceId)
+    .as("paid");
+  const collectedOf = sql`case when ${perVisit.invoiceId} is null then ${perVisit.due} else coalesce(${paid.amount}, 0) end`;
+  const [row] = await db
+    .select({
+      visits: sql<number>`count(*)::int`,
+      billed: sql<string>`coalesce(sum(${perVisit.due}), 0)`,
+      collected: sql<string>`coalesce(sum(${collectedOf}), 0)`,
+      balance: sql<string>`coalesce(sum(greatest(${perVisit.due} - ${collectedOf}, 0)), 0)`,
+    })
+    .from(perVisit)
+    .leftJoin(paid, eq(paid.invoiceId, perVisit.invoiceId));
+  return {
+    visits: row?.visits ?? 0,
+    billed: round2(Number(row?.billed ?? 0)),
+    collected: round2(Number(row?.collected ?? 0)),
+    balance: round2(Number(row?.balance ?? 0)),
+  };
 }
 
 /**

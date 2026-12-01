@@ -9,6 +9,8 @@ import { listCommissionRates } from "@/lib/db/commission-rates";
 import { listDentistTiers, listTierRates } from "@/lib/db/commission-tiers";
 import { listCommissionEligibleUsers } from "@/lib/db/dentists";
 import { listProcedures } from "@/lib/db/procedures";
+import { listUnlinkedProcedures } from "@/lib/db/unlinked-procedures";
+import { UnlinkedProceduresPanel } from "@/components/cashflow/unlinked-procedures-panel";
 
 export const metadata: Metadata = {
   title: "Commissions",
@@ -21,13 +23,14 @@ export default async function CommissionsPage() {
     redirect("/cashflow");
   }
 
-  const [dentists, procedures, rates, tierRates, dentistTiers] =
+  const [dentists, procedures, rates, tierRates, dentistTiers, unlinked] =
     await Promise.all([
       listCommissionEligibleUsers(),
       listProcedures(),
       listCommissionRates(),
       listTierRates(),
       listDentistTiers(),
+      listUnlinkedProcedures(),
     ]);
   const tieredIds = new Set(dentistTiers.map((entry) => entry.dentistUserId));
   const overrideCount = rates.filter((rate) =>
@@ -55,14 +58,18 @@ export default async function CommissionsPage() {
           rate; a procedure with no HMO rate earns its regular rate. Commission
           is (collected amount − VAT) × rate: the price after discount (the
           card&apos;s merchant fee is not taken off), with the 12% VAT taken out
-          for every procedure except the Non-VAT ones (Consultation, Oral
-          Prophylaxis, Temporary and Permanent Filling, Simple Tooth
-          Extraction), which use the full amount. A rate change is applied to every saved visit at once,
+          for VAT procedures; Non-VAT procedures use the full amount (each
+          procedure&apos;s VAT type is set on the price list). A Consultation
+          paid by an HMO earns no commission. A rate change is applied to every saved visit at once,
           checked ones included, and written to the audit trail. When a patient is transferred
           to a second dentist on a visit, the commission is worked out at the
           main dentist&apos;s rate and split 50% / 50% between the two.
         </p>
       </div>
+      <UnlinkedProceduresPanel
+        items={unlinked}
+        procedures={procedures.map((p) => ({ id: p.id, name: p.name }))}
+      />
       <CommissionTiersManager
         dentists={dentists}
         dentistTiers={dentistTiers}

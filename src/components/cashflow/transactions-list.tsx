@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { AddTransactionModal } from "@/components/cashflow/add-transaction-modal";
 import { TransactionsPagination } from "@/components/cashflow/transactions-pagination";
 import { TransactionsToolbar } from "@/components/cashflow/transactions-toolbar";
+import { TransactionsTotalsBar } from "@/components/cashflow/transactions-totals";
+import type { TransactionsTotals } from "@/lib/db/transactions";
 import {
   TransactionsTable,
   type InvoiceSummaries,
@@ -24,6 +26,8 @@ export function TransactionsList({
   canEditCleared = false,
   query,
   total,
+  totals,
+  today,
   totalPages,
   dentistOptions,
   branches,
@@ -45,6 +49,10 @@ export function TransactionsList({
   canEditCleared?: boolean;
   query: TransactionsQueryParams;
   total: number;
+  /** Billed / collected / balance of every visit matching the filters. */
+  totals: TransactionsTotals;
+  /** Today on the clinic's calendar, YYYY-MM-DD. */
+  today: string;
   totalPages: number;
   dentistOptions: string[];
   branches: Branch[];
@@ -93,6 +101,7 @@ export function TransactionsList({
         branches={branches}
         defaultBranchId={defaultBranchId}
       />
+      <TransactionsTotalsBar totals={totals} query={query} today={today} />
       {(canVerify || canVerifyHq || canUnlock) && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-zinc-500 dark:text-zinc-400">Daily check:</span>
