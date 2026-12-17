@@ -21,7 +21,7 @@ export function ProcedureBreakdownTable({ rows }: { rows: DentistProcedureRow[] 
           <tr>
             <th className="px-4 py-3 font-medium">Procedure</th>
             <th className="px-4 py-3 text-right font-medium">Transactions</th>
-            <th className="px-4 py-3 text-right font-medium">Net collection</th>
+            <th className="px-4 py-3 text-right font-medium">Collected</th>
             <th className="px-4 py-3 text-right font-medium">Commission</th>
           </tr>
         </thead>

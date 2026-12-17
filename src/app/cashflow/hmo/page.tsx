@@ -11,10 +11,16 @@ import {
 } from "@/components/cashflow/hmo-billing-table";
 import { formatSheetDate } from "@/lib/cashflow/day-end";
 import {
+  filterHmoBillings,
+  filterHmoLines,
   formatRange,
+  pageOf,
   rangeProblem,
   summarizeHmoLines,
 } from "@/lib/cashflow/hmo-billing";
+import { parsePage, parsePageSize } from "@/lib/cashflow/pagination";
+import { Suspense } from "react";
+import { TransactionsPagination } from "@/components/cashflow/transactions-pagination";
 import { hmoPaymentNames } from "@/lib/cashflow/payment-methods";
 import { todayInManila } from "@/lib/cashflow/visit-status";
 import { listBranches } from "@/lib/db/branches";
@@ -30,6 +36,13 @@ type SearchParams = {
   from?: string;
   to?: string;
   error?: string;
+  /** Search the preview lines and the saved billings. */
+  q?: string;
+  page?: string;
+  pageSize?: string;
+  /** Page of the saved billings. */
+  spage?: string;
+  spageSize?: string;
 };
 
 /**
@@ -82,7 +95,18 @@ export default async function HmoBillingPage({
   const { billings, tablesMissing } = await listHmoBillings({
     branchId: scope.locked ? scope.branchId : null,
     branchIds: scope.allowedBranchIds,
+    limit: 2000,
   });
+
+  // Search and pages only change what is shown: Generate billing always
+  // takes every line of the range.
+  const q = (raw.q ?? "").trim().slice(0, 100);
+  const shownLines = filterHmoLines(lines, q);
+  const linePage = pageOf(shownLines, parsePage(raw.page), parsePageSize(raw.pageSize));
+  const linePageSize = parsePageSize(raw.pageSize);
+  const shownBillings = filterHmoBillings(billings, q);
+  const billingPageSize = parsePageSize(raw.spageSize);
+  const billingPage = pageOf(shownBillings, parsePage(raw.spage), billingPageSize);
 
   const branchName =
     branchList.find((branch) => branch.id === scope.branchId)?.name ??
@@ -166,6 +190,14 @@ export default async function HmoBillingPage({
         {scope.locked && (
           <input type="hidden" name="branch" value={scope.branchId ?? ""} />
         )}
+        <input
+          type="search"
+          name="q"
+          defaultValue={q}
+          placeholder="Search patient, LOA, account, procedure, billing no..."
+          aria-label="Search the HMO lines and saved billings"
+          className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 sm:w-auto sm:min-w-[16rem] sm:flex-1 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+        />
         <label className="flex w-full items-center gap-2 text-sm text-zinc-600 sm:w-auto dark:text-zinc-400">
           From
           <input
@@ -256,12 +288,38 @@ export default async function HmoBillingPage({
               </p>
             )}
 
+            {q && (
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {shownLines.length} of {lines.length} line
+                {lines.length === 1 ? "" : "s"} match &ldquo;{q}&rdquo;. Generate
+                billing still takes all {lines.length} line
+                {lines.length === 1 ? "" : "s"} of the range.
+              </p>
+            )}
             <HmoBillingTable
-              lines={lines}
-              total={totals.total}
+              lines={linePage.items}
+              startIndex={linePage.start}
+              total={q ? summarizeHmoLines(shownLines).total : totals.total}
+              totalLabel={
+                q
+                  ? `Total of the ${shownLines.length} matching line${shownLines.length === 1 ? "" : "s"}`
+                  : "Total amount of billing"
+              }
               showHmo={!hmo}
-              emptyText="No HMO lines for this HMO, branch and range."
+              emptyText={
+                q
+                  ? "No lines match your search."
+                  : "No HMO lines for this HMO, branch and range."
+              }
             />
+            <Suspense fallback={null}>
+              <TransactionsPagination
+                page={linePage.page}
+                pageSize={linePageSize}
+                total={shownLines.length}
+                totalPages={linePage.totalPages}
+              />
+            </Suspense>
           </section>
         </>
       )}
@@ -283,7 +341,7 @@ export default async function HmoBillingPage({
           </p>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
-            <table className="w-full min-w-[820px] text-left text-sm">
+            <table className="stack-mobile w-full md:min-w-[820px] text-left text-sm">
               <thead className="bg-zinc-50 text-xs uppercase tracking-wide text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
                 <tr>
                   <th className="px-3 py-3 font-medium">Billing no.</th>
@@ -297,17 +355,19 @@ export default async function HmoBillingPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200 bg-white dark:divide-zinc-800 dark:bg-zinc-950">
-                {billings.length === 0 ? (
+                {billingPage.items.length === 0 ? (
                   <tr>
                     <td
                       colSpan={8}
                       className="px-4 py-8 text-center text-zinc-500 dark:text-zinc-400"
                     >
-                      No billings yet.
+                      {q && billings.length > 0
+                        ? "No saved billings match your search."
+                        : "No billings yet."}
                     </td>
                   </tr>
                 ) : (
-                  billings.map((billing) => (
+                  billingPage.items.map((billing) => (
                     <tr
                       key={billing.id}
                       className={billing.status === "Void" ? "text-zinc-400" : ""}
@@ -345,6 +405,18 @@ export default async function HmoBillingPage({
               </tbody>
             </table>
           </div>
+        )}
+        {!tablesMissing && (
+          <Suspense fallback={null}>
+            <TransactionsPagination
+              page={billingPage.page}
+              pageSize={billingPageSize}
+              total={shownBillings.length}
+              totalPages={billingPage.totalPages}
+              pageParam="spage"
+              sizeParam="spageSize"
+            />
+          </Suspense>
         )}
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
           Billings made on {formatSheetDate(today, true)} or earlier. Open one to

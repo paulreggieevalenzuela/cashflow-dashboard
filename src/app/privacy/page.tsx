@@ -87,7 +87,7 @@ export default function PrivacyPolicyPage() {
           items={[
             "Every page and data request requires sign-in; access is by role and branch.",
             "Connections are encrypted (HTTPS) and the site sends browser security headers.",
-            "Sessions end after 30 minutes of inactivity, and in any case after 12 hours.",
+            "Sessions end after 2 hours of inactivity, and in any case after 12 hours.",
             "Repeated wrong passwords temporarily lock the sign-in.",
             "Changes are recorded in an audit trail.",
             "Database backups are kept so that records can be restored.",

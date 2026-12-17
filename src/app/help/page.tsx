@@ -17,7 +17,7 @@ const GROUPS: Group[] = [
     items: [
       {
         q: "Why was I signed out?",
-        a: "To protect patient data you are signed out after 30 minutes without activity, and in any case 12 hours after signing in. A \"Stay signed in\" box appears about 5 minutes before the 30 minutes run out; choose it to carry on. Anything you typed but did not save is lost, so save before you step away.",
+        a: "To protect patient data you are signed out after 2 hours without activity, and in any case 12 hours after signing in. A \"Stay signed in\" box appears about 5 minutes before the 2 hours run out; choose it to carry on. Anything you typed but did not save is lost, so save before you step away.",
       },
       {
         q: "I forgot my password.",
@@ -150,7 +150,7 @@ const GROUPS: Group[] = [
       },
       {
         q: "How is a commission worked out?",
-        a: "On the procedure's price after any discount, less withholding tax if there is any. The card terminal's merchant fee is not taken off: a \u20b11,000 Ortho Adj paid by GHL card earns on \u20b11,000. In short: (collected amount \u2212 VAT) \u00d7 rate. A Non-VAT procedure uses the full amount; a VAT procedure has its 12% VAT taken out first (the amount divided by 1.12). Each procedure is set to VAT 12% or Non-VAT on the price list (Transactions → Procedures); a new procedure starts as Non-VAT for Consultation, Oral Prophylaxis, Temporary Filling, Permanent Filling and Simple Tooth Extraction and VAT for the rest, and can be changed. Changing a procedure's VAT type recalculates the commission on its saved visits; receipts already issued keep their VAT. A PWD or Senior Citizen line is already charged without VAT, so it uses the amount charged. The rate is the dentist's own rate for the procedure if they have one, otherwise their tier's rate; an own rate that only sets an HMO value keeps the tier's rate for cash. A fixed peso rate never pays more than the line's amount (\u20b1250 on a \u20b1100 line earns \u20b1100). On an HMO visit the HMO rate is used when one is set; a procedure without an HMO rate earns its regular rate. A Consultation paid by an HMO earns no commission. A line whose procedure is not on the price list earns nothing until it is linked: Commissions → Procedures not on the price list. Every procedure on a visit is worked out on its own, so a second or third procedure earns like the first. The Commission report's Rate column shows the rate used, or No rate set when the dentist has none for that procedure.",
+        a: "On the procedure's price after any discount, less withholding tax if there is any. The card terminal's merchant fee is not taken off: a \u20b11,000 Ortho Adj paid by GHL card earns on \u20b11,000. In short: (collected amount \u2212 VAT) \u00d7 rate. A Non-VAT procedure uses the full amount; a VAT procedure has its 12% VAT taken out first (the amount divided by 1.12). Each procedure is set to VAT 12% or Non-VAT on the price list (Transactions → Procedures); a new procedure starts as Non-VAT for Consultation, Oral Prophylaxis, Temporary Filling, Permanent Filling and Simple Tooth Extraction and VAT for the rest, and can be changed. Changing a procedure's VAT type recalculates the commission on its saved visits; receipts already issued keep their VAT. A PWD or Senior Citizen line is already charged without VAT, so it uses the amount charged. The rate is the dentist's own rate for the procedure if they have one, otherwise their tier's rate; an own rate that only sets an HMO value keeps the tier's rate for cash. A fixed HMO peso value applies only to HMO lines worth at least that much; a cheaper HMO line earns the regular rate (a \u20b1100 Avega Temporary Filling earns 10%, not \u20b1250). No line earns more than its amount. On an HMO visit the HMO rate is used when one is set; a procedure without an HMO rate earns its regular rate. A Consultation paid by an HMO earns no commission. A line whose procedure is not on the price list earns nothing until it is linked: Commissions → Procedures not on the price list. Every procedure on a visit is worked out on its own, so a second or third procedure earns like the first. The Commission report's Rate column shows the rate used, or No rate set when the dentist has none for that procedure.",
       },
       {
         q: "Where do I see a month's collected sales?",
@@ -158,7 +158,7 @@ const GROUPS: Group[] = [
       },
       {
         q: "Why can't I type a procedure that isn't on the list?",
-        a: "Procedures are picked from the price list so the names, prices and commissions stay right. If one is missing, ask an owner or admin to add it under Transactions \u2192 Procedures. Someone with the privilege \u201cType a procedure that is not on the price list\u201d (owners and admins by default) can still type a one-off name; it earns no commission until it is linked on the Commissions page.",
+        a: "Procedures are picked from the price list so the names, prices and commissions stay right. If one is missing, ask an owner or admin to add it under Transactions \u2192 Procedures. Nobody can type a one-off name any more, owners and admins included. An old visit that already has such a name can still be edited.",
       },
       {
         q: "A patient was transferred to another dentist. How is the commission shared?",

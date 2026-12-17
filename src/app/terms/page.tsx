@@ -25,7 +25,7 @@ export default function TermsPage() {
           items={[
             "Use patient and billing information only to do your job.",
             "Do not copy, photograph, export or send patient data outside the clinic unless your role requires it and the clinic has allowed it.",
-            "Sign out or lock your screen when you step away. The system signs you out after 30 minutes of inactivity.",
+            "Sign out or lock your screen when you step away. The system signs you out after 2 hours of inactivity.",
             "Your duty of confidentiality continues after you leave the clinic.",
           ]}
         />

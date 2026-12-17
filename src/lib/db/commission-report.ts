@@ -2,6 +2,7 @@ import { and, asc, eq, gte, lte, ne, or } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { branches, transactions } from "@/lib/db/schema";
 import {
+  filterCommissionRows,
   sortCommissionRows,
   type CommissionReport,
   type CommissionRow,
@@ -45,6 +46,8 @@ export async function getCommissionReport(input: {
   dentistLabel: string;
   sort: CommissionSortKey;
   dir: CommissionSortDir;
+  /** Search words; "" or missing = every line. */
+  q?: string;
 }): Promise<CommissionReport> {
   const mapsPromise = loadCommissionRateMaps();
   const result = await db
@@ -167,6 +170,10 @@ export async function getCommissionReport(input: {
     dentistLabel: input.dentistLabel,
     sort: input.sort,
     dir: input.dir,
-    rows: sortCommissionRows(rows, input.sort, input.dir),
+    rows: sortCommissionRows(
+      filterCommissionRows(rows, input.q ?? ""),
+      input.sort,
+      input.dir,
+    ),
   };
 }

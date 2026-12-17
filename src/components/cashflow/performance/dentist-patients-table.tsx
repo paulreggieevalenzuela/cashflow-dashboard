@@ -23,7 +23,7 @@ export function DentistPatientsTable({ rows }: { rows: DentistPatientRow[] }) {
           <tr>
             <th className="px-4 py-3 font-medium">Patient</th>
             <th className="px-4 py-3 text-right font-medium">Visits</th>
-            <th className="px-4 py-3 text-right font-medium">Net collection</th>
+            <th className="px-4 py-3 text-right font-medium">Collected</th>
             <th className="px-4 py-3 font-medium">Last visit</th>
           </tr>
         </thead>

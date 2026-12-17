@@ -8,7 +8,7 @@ import { sessionRoleOf } from "@/lib/cashflow/user-schema";
 
 /**
  * The one place that decides, on EVERY request, whether a signed-in person
- * may carry on. The sign-in token is only a hint (it can be up to 30 minutes
+ * may carry on. The sign-in token is only a hint (it can be up to 2 hours
  * old); the database is the truth:
  *
  * - account removed, or the password was changed / reset after this sign-in

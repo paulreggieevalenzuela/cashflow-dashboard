@@ -26,7 +26,7 @@ function goToLogin(reason: SignOutReason | null) {
 }
 
 /**
- * Keeps the 30-minute login honest in the browser: extends it quietly while
+ * Keeps the 2-hour login honest in the browser: extends it quietly while
  * the screen is in use, shows a "Stay signed in" pop-up in the last 5
  * minutes when it is not, and signs out when time runs out.
  */

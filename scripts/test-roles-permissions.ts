@@ -33,10 +33,8 @@ async function main() {
 
   // ───────────────────────── pure rules ─────────────────────────
   const { ALL_PERMISSIONS, roleDefaults, effectivePermissions, overridesFor } = perms;
-  check("29 privileges in the catalog", ALL_PERMISSIONS.length === 29, ALL_PERMISSIONS.length);
-  check("Type a procedure not on the price list: owners and admins only by default",
-    roleDefaults("owner").includes("procedure.type_custom" as never) && roleDefaults("admin").includes("procedure.type_custom" as never) &&
-    !roleDefaults("staff").includes("procedure.type_custom" as never) && !roleDefaults("dentist").includes("procedure.type_custom" as never));
+  check("28 privileges in the catalog", ALL_PERMISSIONS.length === 28, ALL_PERMISSIONS.length);
+  check("nobody can type a procedure that isn't on the price list (no such privilege)", !(ALL_PERMISSIONS as readonly string[]).includes("procedure.type_custom"));
   {
     const perms = await import("../src/lib/auth/permissions");
     check("Unlock checked transactions: owners and admins by default", roleDefaults("owner").includes("transaction.unlock" as never) && roleDefaults("admin").includes("transaction.unlock" as never));

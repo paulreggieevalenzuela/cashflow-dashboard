@@ -262,3 +262,73 @@ export function buildHmoBillingSheet(
     columnWidths: [8, 16, 28, 26, 18, 18, 14, 40, 14, 14],
   };
 }
+
+/** Search words ("" = none): every word must appear somewhere in the item. */
+function matchesWords(text: string, q: string): boolean {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const hay = text.toLowerCase();
+  return words.every((word) => hay.includes(word));
+}
+
+/**
+ * The preview lines matching a search: patient, HMO, company, account,
+ * LOA, LOE, procedure, teeth, visit ID or date. Only narrows what is shown:
+ * a generated billing always takes every line of the range.
+ */
+export function filterHmoLines(lines: HmoBillingLine[], q: string): HmoBillingLine[] {
+  if (!q.trim()) return lines;
+  return lines.filter((line) =>
+    matchesWords(
+      [
+        line.patientName,
+        line.hmo,
+        line.hmoEmployer,
+        line.hmoAccountNumber,
+        line.loaNumber || "LOA pending",
+        line.loeNumber,
+        line.procedure,
+        line.teeth,
+        line.visitId,
+        line.visitDate,
+      ].join(" "),
+      q,
+    ),
+  );
+}
+
+/** Saved billings matching a search: number, HMO, branch, who made it, status. */
+export function filterHmoBillings(billings: HmoBilling[], q: string): HmoBilling[] {
+  if (!q.trim()) return billings;
+  return billings.filter((billing) =>
+    matchesWords(
+      [
+        billing.billingNumber,
+        billing.hmo,
+        billing.branchName,
+        billing.createdByName,
+        billing.status,
+        billing.periodFrom,
+        billing.periodTo,
+      ].join(" "),
+      q,
+    ),
+  );
+}
+
+/** One page of a list (pages count from 1; a page past the end gives the last). */
+export function pageOf<T>(
+  items: T[],
+  page: number,
+  pageSize: number,
+): { items: T[]; page: number; totalPages: number; start: number } {
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const current = Math.min(Math.max(1, page), totalPages);
+  const start = (current - 1) * pageSize;
+  return {
+    items: items.slice(start, start + pageSize),
+    page: current,
+    totalPages,
+    start,
+  };
+}

@@ -3,7 +3,7 @@
  * be used by the server (src/auth.ts), the middleware and the browser
  * (SessionGuard), and tested on their own.
  *
- * The rule: a login lasts 30 minutes from the last time it was extended. It is
+ * The rule: a login lasts 2 hours from the last time it was extended. It is
  * extended only by real activity in the browser (see SessionGuard) or by the
  * person pressing "Stay signed in" — never by background requests such as the
  * Queue auto-refresh. A login can never be extended past 12 hours in total.
@@ -11,7 +11,8 @@
 
 const MINUTE_MS = 60_000;
 
-const DEFAULT_IDLE_MINUTES = 30;
+// 2 hours without activity (clinic, December 2026; was 30 minutes).
+const DEFAULT_IDLE_MINUTES = 120;
 const MAX_WARNING_MINUTES = 5;
 const ABSOLUTE_LIMIT_HOURS = 12;
 
@@ -25,7 +26,7 @@ export const QUIET_ACTIVITY_MS = MINUTE_MS;
 export const ABSOLUTE_LIMIT_MS = ABSOLUTE_LIMIT_HOURS * 60 * MINUTE_MS;
 
 /**
- * Idle timeout in milliseconds. 30 minutes. For manual testing you can set
+ * Idle timeout in milliseconds. 2 hours. For manual testing you can set
  * NEXT_PUBLIC_SESSION_IDLE_MINUTES (e.g. 3) in .env.local — it is ignored in
  * production builds.
  */
@@ -125,6 +126,6 @@ export function signOutMessage(reason: SignOutReason): string {
     case "changed":
       return "Your password was changed. Please sign in with your new password.";
     default:
-      return "You were signed out after 30 minutes of inactivity. Please sign in again.";
+      return "You were signed out after 2 hours of inactivity. Please sign in again.";
   }
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { removeInvoiceAction } from "@/app/cashflow/actions";
 import { AttachmentsPanel } from "@/components/cashflow/attachments-panel";
 import { EditTransactionModal } from "@/components/cashflow/edit-transaction-modal";
@@ -96,6 +97,7 @@ export function TransactionDetail({
 }) {
   const router = useRouter();
   const [isRemoving, setIsRemoving] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
   const { invoice, lines, payments, totalDue } = detail;
   const first = lines[0];
   const status = isVisitStatus(invoice.status) ? invoice.status : "Cleared";
@@ -149,15 +151,34 @@ export function TransactionDetail({
   );
 
   async function handleRemove() {
-    const what =
-      lines.length > 1
-        ? `this visit (${lines.length} procedures)`
-        : "this transaction";
-    if (
-      !window.confirm(
-        `Remove ${what} for ${first?.patientName ?? "this patient"}?`,
-      )
-    ) {
+    const procedures = lines
+      .filter((line) => !isCheckInPlaceholder(line.procedure))
+      .map((line) => line.procedure);
+    const ok = await confirm({
+      title: lines.length > 1 ? "Remove this visit?" : "Remove this transaction?",
+      message: `${lines.length > 1 ? `All ${lines.length} procedures` : "The procedure"}${payments.length === 0 ? "" : payments.length === 1 ? " and its payment" : ` and its ${payments.length} payments`} ${lines.length > 1 || payments.length > 0 ? "are" : "is"} removed. Deleted items are kept for 30 days; only the superuser can restore them.`,
+      details: (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+          <dt className="text-zinc-500 dark:text-zinc-400">Patient</dt>
+          <dd className="font-medium">{first?.patientName ?? "—"}</dd>
+          <dt className="text-zinc-500 dark:text-zinc-400">Date</dt>
+          <dd>{invoice.visitDate}</dd>
+          <dt className="text-zinc-500 dark:text-zinc-400">Procedure</dt>
+          <dd className="break-words">{procedures.join(", ") || "—"}</dd>
+          <dt className="text-zinc-500 dark:text-zinc-400">Total</dt>
+          <dd className="tabular-nums">{currencyFormatter.format(totalDue)}</dd>
+          {invoice.invoiceNumber && (
+            <>
+              <dt className="text-zinc-500 dark:text-zinc-400">Invoice</dt>
+              <dd>{invoice.invoiceNumber}</dd>
+            </>
+          )}
+        </dl>
+      ),
+      confirmLabel: "Remove",
+      tone: "danger",
+    });
+    if (!ok) {
       return;
     }
     setIsRemoving(true);
@@ -501,6 +522,7 @@ export function TransactionDetail({
           </p>
         </div>
       )}
+      {confirmDialog}
     </div>
   );
 }

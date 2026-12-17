@@ -188,6 +188,8 @@ export function commissionBase(amount: number, line: CommissionVatInput): number
  *   or own %), so a procedure without an HMO rate does not earn ₱0 on an
  *   HMO visit.
  * - A Consultation paid by an HMO earns nothing, whatever rate is set.
+ * - A fixed HMO peso value applies only to HMO lines worth at least that
+ *   much; a cheaper one earns the regular rate.
  * - Never more than the line's amount (a fixed peso rate is cut down to it).
  * - Nothing set for the dentist and procedure (or only a 0%): the default %
  *   when one is configured, for every procedure except X-rays.
@@ -244,9 +246,10 @@ type CommissionOptions = {
  * `computeCommission` with what it was based on, for the Rate column.
  *
  * A line never earns more than it brought in (clinic, December 2026): a
- * fixed peso rate bigger than the line's amount is cut down to the amount,
- * e.g. a ₱250 HMO rate on a Temporary Filling billed ₱100 to Avega earns
- * ₱100. `cappedFrom` then holds the rate's own figure.
+ * fixed HMO peso value bigger than the line gives way to the regular rate
+ * (a ₱100 Avega Temporary Filling with a ₱250 HMO value earns 10% = ₱10),
+ * and any other fixed peso rate bigger than the line is cut down to the
+ * line's amount. `cappedFrom` then holds the rate's own figure.
  */
 export function computeCommissionDetail(
   amount: number,
@@ -291,10 +294,13 @@ function uncappedCommissionDetail(
   }
   const flatPeso = rate.pesoValue ?? null;
   if (isHmoPayment(paymentType)) {
-    if (rate.hmoPesoValue !== null) {
+    // A fixed HMO peso value is for HMO lines worth at least that much. A
+    // cheaper HMO line (a ₱100 Avega Temporary Filling against a ₱250 HMO
+    // value) earns the regular rate instead (clinic, December 2026).
+    if (rate.hmoPesoValue !== null && rate.hmoPesoValue <= round2(amount)) {
       return { amount: round2(rate.hmoPesoValue), basis: "hmo_peso", value: rate.hmoPesoValue };
     }
-    if (rate.hmoRatePercent !== null) {
+    if (rate.hmoPesoValue === null && rate.hmoRatePercent !== null) {
       // An HMO % set on purpose, 0% included ("no commission on HMO").
       return {
         amount: round2(base * (Math.max(rate.hmoRatePercent, 0) / 100)),
