@@ -103,7 +103,7 @@ export default async function CashflowLayout({ children }: { children: ReactNode
       </footer>
       <RouteFocusManager />
       <StackedTables />
-      {/* 30-minute login: quiet extension while in use, the 5-minute
+      {/* 2-hour login: quiet extension while in use, the 5-minute
           "Stay signed in" pop-up, and sign-out on expiry. */}
       {session && <SessionGuard session={session} />}
     </div>

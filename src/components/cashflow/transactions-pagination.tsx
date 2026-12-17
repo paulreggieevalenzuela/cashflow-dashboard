@@ -49,11 +49,16 @@ export function TransactionsPagination({
   pageSize,
   total,
   totalPages,
+  pageParam = "page",
+  sizeParam = "pageSize",
 }: {
   page: number;
   pageSize: number;
   total: number;
   totalPages: number;
+  /** The address's page / page-size names, for a page with two lists. */
+  pageParam?: string;
+  sizeParam?: string;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -65,8 +70,8 @@ export function TransactionsPagination({
 
   function navigate(nextPage: number, nextPageSize: number) {
     const params = new URLSearchParams(searchParams.toString());
-    params.set("page", String(nextPage));
-    params.set("pageSize", String(nextPageSize));
+    params.set(pageParam, String(nextPage));
+    params.set(sizeParam, String(nextPageSize));
     // `scroll: false` keeps the page from jumping back to the top on every
     // click — this is a soft, client-side re-render of just this route (the
     // top loading bar covers the brief data fetch), not a full page reload.

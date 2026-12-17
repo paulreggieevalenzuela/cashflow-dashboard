@@ -45,6 +45,7 @@ export default async function CommissionReportPage({
     dentist?: string;
     sort?: string;
     dir?: string;
+    q?: string;
   }>;
 }) {
   const session = await auth();
@@ -71,6 +72,7 @@ export default async function CommissionReportPage({
     dentist: filters.dentistUserId ?? "",
     sort: filters.sort,
     dir: filters.dir,
+    q: filters.q,
   });
   const fileName = commissionFileName(filters.from, filters.to);
   const shown = report.rows.slice(0, SCREEN_LIMIT);
@@ -88,6 +90,7 @@ export default async function CommissionReportPage({
           <h2 className="mt-2 text-base font-semibold text-zinc-900 dark:text-zinc-50">
             Dentist commission report · {filters.dentistLabel} ·{" "}
             {filters.branchName}
+            {filters.q ? ` · “${filters.q}”` : ""}
           </h2>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
             {formatSheetDateRange(filters.from, filters.to)}. Commission is the
@@ -106,6 +109,14 @@ export default async function CommissionReportPage({
         method="get"
         className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950 sm:flex-row sm:flex-wrap sm:items-center"
       >
+        <input
+          type="search"
+          name="q"
+          defaultValue={filters.q}
+          placeholder="Search patient, visit ID, procedure, HMO..."
+          aria-label="Search the commission lines"
+          className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 sm:w-auto sm:min-w-[18rem] sm:flex-1 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+        />
         <label className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
           From
           <input
@@ -203,7 +214,9 @@ export default async function CommissionReportPage({
                   colSpan={5}
                   className="px-4 py-10 text-center text-zinc-500 dark:text-zinc-400"
                 >
-                  No procedures in this period.
+                  {filters.q
+                    ? "No lines match your search in this period."
+                    : "No procedures in this period."}
                 </td>
               </tr>
             ) : (

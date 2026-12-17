@@ -79,22 +79,21 @@ function parseInvoiceInput(
 type SavedInvoice = { invoiceId: string; firstLineId: string };
 
 /**
- * Procedures are picked from the price list. Typing a name that is not on
- * it needs the "Type a procedure not on the price list" privilege (owners
- * and admins by default); a line that keeps its old name is fine.
+ * Procedures are picked from the price list, by everyone (clinic, December
+ * 2026): a name that is not on it is refused. A line that keeps the name it
+ * was already saved with is fine, so old visits can still be edited. A
+ * missing procedure is added under Transactions -> Procedures first.
  */
 async function typedProcedureProblem(
-  session: Parameters<typeof can>[0],
   input: InvoiceInput,
   saved: ReadonlyArray<{ id: string; procedure: string }> = [],
 ): Promise<ActionResult<never> | null> {
-  if (can(session, "procedure.type_custom")) return null;
   const unlisted = await unlistedProcedureLines(input.lines, saved);
   if (unlisted.length === 0) return null;
   const fieldErrors: Record<string, string> = {};
   for (const line of unlisted) {
     fieldErrors[`lines.${line.index}.procedure`] =
-      "Pick this procedure from the price list. Ask an owner or admin to add it if it's missing.";
+      "Pick this procedure from the price list. If it's missing, add it under Transactions → Procedures first.";
   }
   return {
     ok: false,
@@ -167,7 +166,7 @@ export async function createInvoiceAction(
     }
   }
 
-  const typed = await typedProcedureProblem(session, parsed.data);
+  const typed = await typedProcedureProblem(parsed.data);
   if (typed) {
     return typed;
   }
@@ -227,7 +226,6 @@ export async function updateInvoiceAction(
   }
 
   const typed = await typedProcedureProblem(
-    session,
     parsed.data,
     await listLinesForInvoice(invoiceId),
   );

@@ -23,7 +23,7 @@ export function LeaderboardTable({ rows }: { rows: DentistSalesRow[] }) {
           <tr>
             <th className="px-4 py-3 font-medium">Rank</th>
             <th className="px-4 py-3 font-medium">Dentist</th>
-            <th className="px-4 py-3 text-right font-medium">Net collection</th>
+            <th className="px-4 py-3 text-right font-medium">Collected</th>
             <th className="px-4 py-3 text-right font-medium">Commission</th>
             <th className="px-4 py-3 text-right font-medium">Transactions</th>
           </tr>

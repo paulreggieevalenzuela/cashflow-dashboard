@@ -246,3 +246,99 @@ export function buildOverviewData(
   }
   return { trend, expenseTrend, current };
 }
+
+/** Sums per branch and month, for the "By branch" card. */
+export type BranchMonthRaw = {
+  branches: Array<{ id: string; name: string }>;
+  /** Visits, billed (amount paid) and net collection, by visit month. */
+  sales: Array<{
+    branchId: string | null;
+    ym: YearMonth;
+    visits: number;
+    amountPaid: number;
+    netCollection: number;
+  }>;
+  /** Payments received, by the month they were paid. */
+  collected: Array<{ branchId: string | null; ym: YearMonth; total: number }>;
+  expenses: Array<{ branchId: string | null; ym: YearMonth; total: number }>;
+};
+
+export type BranchStat = {
+  /** null = visits / expenses saved without a branch. */
+  branchId: string | null;
+  name: string;
+  visits: number;
+  amountPaid: number;
+  collected: number;
+  netCollection: number;
+  expenses: number;
+};
+
+/** Each branch's figures for the period containing `referenceDate`, per picker value. */
+export function buildBranchBreakdown(
+  raw: BranchMonthRaw,
+  referenceDate: Date,
+): Record<Granularity, BranchStat[]> {
+  const result = {} as Record<Granularity, BranchStat[]>;
+  for (const granularity of GRANULARITIES) {
+    const currentKey = periodKeyAndLabel(
+      referenceDate.getFullYear(),
+      referenceDate.getMonth(),
+      granularity,
+    ).key;
+    const inPeriod = (ym: YearMonth) => keyOfMonth(ym, granularity) === currentKey;
+    const byId = new Map<string | null, BranchStat>();
+    const stat = (branchId: string | null): BranchStat => {
+      let entry = byId.get(branchId);
+      if (!entry) {
+        entry = {
+          branchId,
+          name:
+            raw.branches.find((branch) => branch.id === branchId)?.name ??
+            "No branch",
+          visits: 0,
+          amountPaid: 0,
+          collected: 0,
+          netCollection: 0,
+          expenses: 0,
+        };
+        byId.set(branchId, entry);
+      }
+      return entry;
+    };
+    // Every branch is listed, even with nothing in the period.
+    for (const branch of raw.branches) stat(branch.id);
+    for (const row of raw.sales) {
+      if (!inPeriod(row.ym)) continue;
+      const entry = stat(row.branchId);
+      entry.visits += row.visits;
+      entry.amountPaid += row.amountPaid;
+      entry.netCollection += row.netCollection;
+    }
+    for (const row of raw.collected) {
+      if (inPeriod(row.ym)) stat(row.branchId).collected += row.total;
+    }
+    for (const row of raw.expenses) {
+      if (inPeriod(row.ym)) stat(row.branchId).expenses += row.total;
+    }
+    const round = (n: number) => Math.round(n * 100) / 100;
+    result[granularity] = [...byId.values()]
+      // A "No branch" row only when it has something in it.
+      .filter(
+        (entry) =>
+          entry.branchId !== null ||
+          entry.visits + entry.amountPaid + entry.collected + entry.expenses > 0,
+      )
+      .map((entry) => ({
+        ...entry,
+        amountPaid: round(entry.amountPaid),
+        collected: round(entry.collected),
+        netCollection: round(entry.netCollection),
+        expenses: round(entry.expenses),
+      }))
+      .sort((a, b) =>
+        a.branchId === null ? 1 : b.branchId === null ? -1 : a.name.localeCompare(b.name),
+      );
+  }
+  return result;
+}

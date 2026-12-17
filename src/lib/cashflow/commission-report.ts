@@ -362,7 +362,37 @@ export type CommissionFilters = {
   dentistLabel: string;
   sort: CommissionSortKey;
   dir: CommissionSortDir;
+  /** Search words ("" = none): see `filterCommissionRows`. */
+  q: string;
 };
+
+/**
+ * The lines matching a search: every word typed must appear in the line's
+ * patient, visit ID, dentist, branch, procedure, payment type, rate or note
+ * (any capitals). "laborte avega" finds Laborte's Avega lines.
+ */
+export function filterCommissionRows(
+  rows: CommissionRow[],
+  q: string,
+): CommissionRow[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return rows;
+  return rows.filter((row) => {
+    const text = [
+      row.patientName,
+      row.visitId,
+      row.dentist,
+      row.branchName,
+      row.procedure,
+      row.paymentType,
+      rateText(row),
+      row.note ?? "",
+    ]
+      .join(" ")
+      .toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
 
 /**
  * Reads the filters from a page or download link. A bad or missing date
@@ -377,6 +407,7 @@ export function parseCommissionFilters(
     dentist?: string | null;
     sort?: string | null;
     dir?: string | null;
+    q?: string | null;
   },
   context: {
     today: string;
@@ -401,5 +432,6 @@ export function parseCommissionFilters(
       COMMISSION_SORT_KEYS.find((key) => key === raw.sort) ??
       DEFAULT_COMMISSION_SORT,
     dir: raw.dir === "desc" ? "desc" : DEFAULT_COMMISSION_DIR,
+    q: (raw.q ?? "").trim().slice(0, 100),
   };
 }

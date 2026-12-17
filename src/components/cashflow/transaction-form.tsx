@@ -27,6 +27,7 @@ import {
 } from "@/lib/cashflow/constants";
 import { uploadAttachment } from "@/lib/cashflow/attachment-client";
 import { InvoiceInputSchema } from "@/lib/cashflow/invoice-schema";
+import { summarizeFieldErrors } from "@/lib/cashflow/form-error-summary";
 import { OrBreakdown, hasOrDetail } from "@/components/cashflow/or-breakdown";
 import { suggestQuantity } from "@/lib/cashflow/price-basis";
 import {
@@ -57,7 +58,6 @@ import type { Branch } from "@/lib/db/branches";
 import type { DiscountTypeOption } from "@/lib/db/discount-types";
 import type { Invoice } from "@/lib/db/invoices";
 import type { ProcedureOption } from "@/lib/db/procedures";
-import { useCan } from "@/components/cashflow/capabilities-context";
 
 const currencyFormatter = new Intl.NumberFormat("en-PH", {
   style: "currency",
@@ -142,11 +142,21 @@ type FormState = {
   paymentAmount: string;
   paymentType: string;
   referenceNo: string;
+  /** More payments taken now, paid another way (e.g. half cash, half card).
+   * Add only; a saved visit's payments are in its Payments panel. */
+  extraPayments: ExtraPaymentState[];
   /** Id of the "No procedures yet" placeholder line of a saved check-in, so
    * saving with still no procedures keeps that same line. */
   placeholderId: string;
   lines: LineState[];
   nextLineKey: number;
+};
+
+type ExtraPaymentState = {
+  key: number;
+  amount: string;
+  paymentType: string;
+  referenceNo: string;
 };
 
 function blankLine(key: number): LineState {
@@ -190,6 +200,7 @@ function blankFormState(branchId = ""): FormState {
     paymentAmount: "",
     paymentType: "",
     referenceNo: "",
+    extraPayments: [],
     placeholderId: "",
     lines: [blankLine(1)],
     nextLineKey: 2,
@@ -275,6 +286,7 @@ function formStateFromInvoice(
     // The visit's payment method, as shown at the top of the form.
     paymentType: lines.find((line) => line.paymentType)?.paymentType ?? "",
     referenceNo: "",
+    extraPayments: [],
     placeholderId:
       lines.find((line) => isCheckInPlaceholder(line.procedure))?.id ?? "",
     lines: realLines.length
@@ -456,9 +468,6 @@ type TransactionFormProps = {
 
 export function TransactionForm(props: TransactionFormProps) {
   const branchPolicy = useBranchPolicy();
-  // Procedures come from the price list; typing a one-off name needs the
-  // "Type a procedure not on the price list" privilege.
-  const mayTypeProcedure = useCan("procedure.type_custom");
   const mode = props.mode ?? "create";
   const router = useRouter();
   const editingInvoiceId = props.mode === "edit" ? props.invoice.id : undefined;
@@ -480,6 +489,13 @@ export function TransactionForm(props: TransactionFormProps) {
   const paymentTypeChoices = usePaymentTypeOptions(form.paymentType);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  // After a save is refused: list every missing / wrong field by name
+  // above the Save button (the form is long; a red field can be off screen).
+  const [showErrorList, setShowErrorList] = useState(false);
+  // Bumped on every refused save, so the message scrolls into view again
+  // even when its text is the same as last time.
+  const [errorTick, setErrorTick] = useState(0);
+  const errorList = showErrorList ? summarizeFieldErrors(errors) : [];
   const formErrorRef = useRef<HTMLDivElement>(null);
 
   // Bring a failed save into view (the form is long; the message sits above
@@ -491,7 +507,7 @@ export function TransactionForm(props: TransactionFormProps) {
         behavior: "smooth",
       });
     }
-  }, [formError]);
+  }, [formError, errorTick]);
   const [status, setStatus] = useState<"idle" | "submitting">("idle");
   const [justAdded, setJustAdded] = useState(false);
   const [numberWarning, setNumberWarning] = useState<string | null>(null);
@@ -853,19 +869,65 @@ export function TransactionForm(props: TransactionFormProps) {
   const perLineLoa = isHmoVisit && (isMaxicare || !form.sameLoa);
   const orSummary = summarizeOr(amounts);
   const totalDue = round2(amounts.reduce((sum, a) => sum + a.total, 0));
-  const paidNow = Number(form.paymentAmount) || 0;
+  const firstPaid = Number(form.paymentAmount) || 0;
+  const extraPaid = round2(
+    form.extraPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+  );
+  // Everything received now: the first payment plus any added rows.
+  const paidNow = round2(firstPaid + extraPaid);
   // The merchant fee is not typed: it comes from the payment type.
   const feeRate = merchantFeeRateFor(form.paymentType);
-  const merchantFeeNow = computeMerchantFee(paidNow, form.paymentType);
+  const merchantFeeNow = computeMerchantFee(firstPaid, form.paymentType);
   // A card payment is the bill PLUS its merchant fee: paying only the bill
   // by card leaves a balance.
-  const fullAmount = receivedForBill(totalDue, form.paymentType);
-  const appliedNow = appliedToBill(paidNow, form.paymentType);
+  const fullAmount = round2(
+    Math.max(receivedForBill(totalDue, form.paymentType) - extraPaid, 0),
+  );
+  const appliedNow = round2(
+    appliedToBill(firstPaid, form.paymentType) +
+      form.extraPayments.reduce(
+        (sum, p) => sum + appliedToBill(Number(p.amount) || 0, p.paymentType),
+        0,
+      ),
+  );
   const balanceAfter = round2(Math.max(totalDue - appliedNow, 0));
+
+  function updateExtraPayment(key: number, patch: Partial<ExtraPaymentState>) {
+    setForm((prev) => ({
+      ...prev,
+      extraPayments: prev.extraPayments.map((p) =>
+        p.key === key ? { ...p, ...patch } : p,
+      ),
+    }));
+  }
+
+  function addExtraPayment() {
+    setForm((prev) => ({
+      ...prev,
+      extraPayments: [
+        ...prev.extraPayments,
+        {
+          key: Math.max(0, ...prev.extraPayments.map((p) => p.key)) + 1,
+          // Suggest the rest of the bill.
+          amount: balanceAfter > 0 ? String(balanceAfter) : "",
+          paymentType: "",
+          referenceNo: "",
+        },
+      ],
+    }));
+  }
+
+  function removeExtraPayment(key: number) {
+    setForm((prev) => ({
+      ...prev,
+      extraPayments: prev.extraPayments.filter((p) => p.key !== key),
+    }));
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
+    setShowErrorList(false);
     setJustAdded(false);
 
     // Without a branch assigned, a staff member or dentist can't add a visit
@@ -956,6 +1018,15 @@ export function TransactionForm(props: TransactionFormProps) {
               referenceNo: form.referenceNo,
             }
           : { amount: 0, paymentType: form.paymentType, referenceNo: "" },
+      // Add only: the other payments received now, each with its own method.
+      extraPayments:
+        mode === "create"
+          ? form.extraPayments.map((p) => ({
+              amount: Number(p.amount) || 0,
+              paymentType: p.paymentType,
+              referenceNo: p.referenceNo,
+            }))
+          : [],
     });
 
     if (!input.success) {
@@ -973,6 +1044,9 @@ export function TransactionForm(props: TransactionFormProps) {
         }
       }
       setErrors(nextErrors);
+      setFormError("Please complete or fix these fields before saving:");
+      setShowErrorList(true);
+      setErrorTick((tick) => tick + 1);
       // An error on a folded-away field: open the details so it is seen.
       if (
         queueMode &&
@@ -988,6 +1062,9 @@ export function TransactionForm(props: TransactionFormProps) {
     const duplicate = await checkNumber();
     if (duplicate) {
       setErrors({ invoiceNumber: duplicate });
+      setFormError("Please complete or fix these fields before saving:");
+      setShowErrorList(true);
+      setErrorTick((tick) => tick + 1);
       setStatus("idle");
       return;
     }
@@ -1001,9 +1078,17 @@ export function TransactionForm(props: TransactionFormProps) {
 
     if (!result.ok) {
       setStatus("idle");
-      setFormError(result.message);
-      if (result.fieldErrors) {
+      if (result.fieldErrors && Object.keys(result.fieldErrors).length > 0) {
         setErrors(result.fieldErrors);
+        setFormError(
+          result.message === "Please fix the highlighted fields."
+            ? "Please complete or fix these fields before saving:"
+            : result.message,
+        );
+        setShowErrorList(true);
+        setErrorTick((tick) => tick + 1);
+      } else {
+        setFormError(result.message);
       }
       return;
     }
@@ -1389,7 +1474,7 @@ export function TransactionForm(props: TransactionFormProps) {
                       onChange={(value) => handleProcedureChange(index, value)}
                       error={err("procedure")}
                       required
-                      allowCustom={mayTypeProcedure}
+                      allowCustom={false}
                     />
                     {line.procedure.trim() !== "" &&
                       !procedureOptions.some(
@@ -1701,7 +1786,7 @@ export function TransactionForm(props: TransactionFormProps) {
                         updateField("paymentAmount", event.target.value)
                       }
                     />
-                    {totalDue > 0 && paidNow !== fullAmount && (
+                    {totalDue > 0 && firstPaid !== fullAmount && (
                       <button
                         type="button"
                         onClick={() =>
@@ -1709,7 +1794,9 @@ export function TransactionForm(props: TransactionFormProps) {
                         }
                         className="w-fit text-xs font-medium text-amber-700 hover:underline dark:text-amber-400"
                       >
-                        Paid in full ({currencyFormatter.format(fullAmount)})
+                        {form.extraPayments.length > 0
+                          ? `The rest (${currencyFormatter.format(fullAmount)})`
+                          : `Paid in full (${currencyFormatter.format(fullAmount)})`}
                       </button>
                     )}
                   </div>
@@ -1721,6 +1808,9 @@ export function TransactionForm(props: TransactionFormProps) {
                       placeholder="Select payment type"
                       options={paymentTypeChoices}
                       value={form.paymentType}
+                      // Required as soon as an amount is received.
+                      required={(Number(form.paymentAmount) || 0) > 0}
+                      error={errors["payment.paymentType"]}
                       onChange={(event) =>
                         updateField("paymentType", event.target.value)
                       }
@@ -1799,18 +1889,96 @@ export function TransactionForm(props: TransactionFormProps) {
                     )}
                   </div>
                 </div>
+                {form.extraPayments.map((extra, extraIndex) => {
+                  const extraFeeRate = merchantFeeRateFor(extra.paymentType);
+                  const extraAmount = Number(extra.amount) || 0;
+                  return (
+                    <div
+                      key={extra.key}
+                      className="space-y-2 rounded-lg border border-dashed border-zinc-300 p-3 dark:border-zinc-700"
+                    >
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-medium uppercase tracking-wide text-zinc-400 dark:text-zinc-500">
+                          Payment {extraIndex + 2}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => removeExtraPayment(extra.key)}
+                          className="rounded-md px-2 py-1 text-xs font-medium text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                        <FormField
+                          label="Amount"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder="0.00"
+                          required
+                          value={extra.amount}
+                          error={errors[`extraPayments.${extraIndex}.amount`]}
+                          onChange={(event) =>
+                            updateExtraPayment(extra.key, { amount: event.target.value })
+                          }
+                        />
+                        <SelectField
+                          label="Payment type"
+                          placeholder="Select payment type"
+                          options={paymentTypeChoices}
+                          value={extra.paymentType}
+                          required
+                          error={errors[`extraPayments.${extraIndex}.paymentType`]}
+                          onChange={(event) =>
+                            updateExtraPayment(extra.key, {
+                              paymentType: event.target.value,
+                            })
+                          }
+                        />
+                        <FormField
+                          label="Reference no."
+                          type="text"
+                          placeholder="Card slip / GCash / transfer ref."
+                          value={extra.referenceNo}
+                          onChange={(event) =>
+                            updateExtraPayment(extra.key, {
+                              referenceNo: event.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                      {extraFeeRate > 0 && extraAmount > 0 && (
+                        <p className="text-xs text-zinc-600 dark:text-zinc-300">
+                          Merchant fee ({extraFeeRate}% for {extra.paymentType}) is
+                          included: {currencyFormatter.format(computeMerchantFee(extraAmount, extra.paymentType))}{" "}
+                          of the {currencyFormatter.format(extraAmount)}.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+                {firstPaid > 0 && form.extraPayments.length < 4 && (
+                  <button
+                    type="button"
+                    onClick={addExtraPayment}
+                    className="text-sm font-medium text-amber-700 hover:underline dark:text-amber-400"
+                  >
+                    + Add another payment
+                  </button>
+                )}
                 {feeRate > 0 && (
                   <p className="text-xs text-zinc-600 dark:text-zinc-300">
                     Merchant fee ({feeRate}% for {form.paymentType}) is included
                     in the payment, not added on top.
-                    {paidNow > 0 && (
+                    {firstPaid > 0 && (
                       <>
                         {" "}
-                        Of the {currencyFormatter.format(paidNow)} paid,{" "}
+                        Of the {currencyFormatter.format(firstPaid)} paid,{" "}
                         {currencyFormatter.format(merchantFeeNow)} is the
                         merchant fee, so the clinic receives{" "}
                         {currencyFormatter.format(
-                          round2(paidNow - merchantFeeNow),
+                          round2(firstPaid - merchantFeeNow),
                         )}
                         .
                       </>
@@ -1821,7 +1989,7 @@ export function TransactionForm(props: TransactionFormProps) {
                   {paidNow <= 0
                     ? "Nothing received yet — the transaction will show as not paid. You can record payments later."
                     : balanceAfter > 0
-                      ? `Balance after this payment: ${currencyFormatter.format(balanceAfter)}.`
+                      ? `Balance after ${form.extraPayments.length > 0 ? "these payments" : "this payment"}: ${currencyFormatter.format(balanceAfter)}.`
                       : "Paid in full."}
                 </p>
               </section>
@@ -1992,6 +2160,17 @@ export function TransactionForm(props: TransactionFormProps) {
           className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"
         >
           {formError}
+          {errorList.length > 0 && (
+            <ul className="mt-2 list-disc space-y-1 pl-5 font-normal">
+              {errorList.map((item) => (
+                <li key={item.field}>
+                  <span className="font-semibold">{item.field}</span>
+                  {" — "}
+                  {item.message}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 

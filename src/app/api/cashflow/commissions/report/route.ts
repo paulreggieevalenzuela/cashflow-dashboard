@@ -41,6 +41,7 @@ export async function GET(request: NextRequest) {
       dentist: params.get("dentist"),
       sort: params.get("sort"),
       dir: params.get("dir"),
+      q: params.get("q"),
     },
     { today: todayInManila(), branches: branchList, dentists: dentistList },
   );

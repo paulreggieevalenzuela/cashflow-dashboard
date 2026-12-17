@@ -711,7 +711,27 @@ export async function createInvoice(
   if (numberProblem) {
     fieldErrors.invoiceNumber = numberProblem;
   }
-  const paidNow = round2(input.payment?.amount ?? 0);
+  // Every payment received now: the first one and any added rows (each
+  // paid its own way, e.g. half cash, half card).
+  const receivedNow = [
+    ...(input.payment ? [input.payment] : []),
+    ...(input.extraPayments ?? []),
+  ]
+    .map((payment) => ({
+      amount: round2(payment.amount ?? 0),
+      paymentType: payment.paymentType ?? "",
+      referenceNo: payment.referenceNo ?? "",
+    }))
+    .filter((payment) => payment.amount > 0);
+  const paidNow = round2(
+    receivedNow.reduce((sum, payment) => sum + payment.amount, 0),
+  );
+  const appliedNow = round2(
+    receivedNow.reduce(
+      (sum, payment) => sum + appliedToBill(payment.amount, payment.paymentType),
+      0,
+    ),
+  );
   const hasProcedures = input.lines.some(
     (line) => !isCheckInPlaceholder(line.procedure),
   );
@@ -719,10 +739,7 @@ export async function createInvoice(
   if (!hasProcedures && paidNow > 0) {
     fieldErrors.paymentAmount =
       "Add the procedures first, then record the payment. (A check-in without procedures can't take a payment yet.)";
-  } else if (
-    appliedToBill(paidNow, input.payment?.paymentType) >
-    totalDue + 0.005
-  ) {
+  } else if (appliedNow > totalDue + 0.005) {
     fieldErrors.paymentAmount = `That is more than the total due (${totalDue.toFixed(2)}).`;
   }
   if (Object.keys(fieldErrors).length > 0) {
@@ -746,9 +763,15 @@ export async function createInvoice(
     generateTransactionNumbers(priced.length, now, branchId),
   ]);
 
-  // Merchant fee follows the payment type of what was received now.
+  // Merchant fee follows the payment type of each payment received now.
   const fees = allocateProportionally(
-    computeMerchantFee(paidNow, input.payment?.paymentType),
+    round2(
+      receivedNow.reduce(
+        (sum, payment) =>
+          sum + computeMerchantFee(payment.amount, payment.paymentType),
+        0,
+      ),
+    ),
     priced.map((line) => line.lineTotal),
   );
   const withholdings = priced.map(() => 0);
@@ -788,7 +811,7 @@ export async function createInvoice(
     today: todayInManila(),
     transactionType: input.transactionType,
     totalDue,
-    collected: appliedToBill(paidNow, input.payment?.paymentType),
+    collected: appliedNow,
     loaMissing: isLoaMissing({
       isHmo: hasHmoPayment([input.payment?.paymentType]),
       loaNumber: visitLoa(input),
@@ -813,12 +836,12 @@ export async function createInvoice(
   try {
     await db.insert(invoices).values(header);
     await upsertTransactions(lines);
-    if (paidNow > 0) {
+    for (const payment of receivedNow) {
       await addPayment({
         invoiceId,
-        amount: paidNow,
-        paymentType: input.payment?.paymentType ?? "",
-        referenceNo: input.payment?.referenceNo ?? "",
+        amount: payment.amount,
+        paymentType: payment.paymentType,
+        referenceNo: payment.referenceNo,
         paidAt: new Date(`${input.date}T00:00:00`),
       });
     }
@@ -848,7 +871,7 @@ export async function createInvoice(
     entityId: invoiceId,
     invoiceId,
     patientId: patient?.id ?? null,
-    summary: `${patientName} · ${hasProcedures ? `${priced.length} ${priced.length === 1 ? "procedure" : "procedures"}` : "checked in, no procedures yet"} · total ${totalDue.toFixed(2)}${paidNow > 0 ? ` · ${paidNow.toFixed(2)} received` : ""}`,
+    summary: `${patientName} · ${hasProcedures ? `${priced.length} ${priced.length === 1 ? "procedure" : "procedures"}` : "checked in, no procedures yet"} · total ${totalDue.toFixed(2)}${paidNow > 0 ? ` · ${paidNow.toFixed(2)} received${receivedNow.length > 1 ? ` (${receivedNow.map((payment) => `${payment.amount.toFixed(2)} ${payment.paymentType}`).join(" + ")})` : ""}` : ""}`,
     actor,
   });
 

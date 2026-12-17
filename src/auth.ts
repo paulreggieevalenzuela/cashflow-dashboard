@@ -58,7 +58,7 @@ function clientAddress(request: Request | undefined): string {
 }
 
 const nextAuth = NextAuth({
-  // maxAge only bounds the cookie itself. The real rules (30 minutes idle,
+  // maxAge only bounds the cookie itself. The real rules (2 hours idle,
   // 12 hours in total) live in the token — see session-policy.ts and the jwt
   // callback below.
   session: { strategy: "jwt", maxAge: ABSOLUTE_LIMIT_MS / 1000 },
@@ -135,7 +135,7 @@ const nextAuth = NextAuth({
     async jwt({ token, user, trigger, session: updateData }) {
       const now = Date.now();
 
-      // Fresh sign-in: start the 30-minute clock.
+      // Fresh sign-in: start the 2-hour clock.
       if (user) {
         token.id = user.id as string;
         const signedIn = user as {

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   getInvoiceForEditAction,
   removeInvoiceAction,
@@ -365,6 +366,7 @@ export function TransactionsTable({
   canUnlock?: boolean;
 }) {
   const router = useRouter();
+  const [confirm, confirmDialog] = useConfirm();
   const [removingId, setRemovingId] = useState<string | null>(null);
   // The daily check: visits ticked on this page, waiting for "Check and lock".
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -431,9 +433,11 @@ export function TransactionsTable({
     const ids = [...selectedHq];
     if (ids.length === 0) return;
     if (
-      !window.confirm(
-        `Approve ${ids.length} ${ids.length === 1 ? "visit" : "visits"} as Headquarters? This is the last check.`,
-      )
+      !(await confirm({
+        title: `Approve ${ids.length} ${ids.length === 1 ? "visit" : "visits"} as Headquarters?`,
+        message: "This is the last check.",
+        confirmLabel: "Approve",
+      }))
     ) {
       return;
     }
@@ -453,9 +457,12 @@ export function TransactionsTable({
     const ids = [...selected];
     if (ids.length === 0) return;
     if (
-      !window.confirm(
-        `Check ${ids.length} ${ids.length === 1 ? "visit" : "visits"}? Each will be locked: nobody can edit or remove it until someone with the Unlock privilege unlocks it.`,
-      )
+      !(await confirm({
+        title: `Check and lock ${ids.length} ${ids.length === 1 ? "visit" : "visits"}?`,
+        message:
+          "Each will be locked: nobody can edit or remove it until someone with the Unlock privilege unlocks it.",
+        confirmLabel: "Check and lock",
+      }))
     ) {
       return;
     }
@@ -472,7 +479,17 @@ export function TransactionsTable({
   }
 
   async function handleUnlock(invoiceId: string) {
-    if (!window.confirm("Unlock this visit so it can be edited again? This removes the Branch manager and Headquarters checks.")) return;
+    if (
+      !(await confirm({
+        title: "Unlock this visit?",
+        message:
+          "It can be edited again. This removes the Branch manager and Headquarters checks.",
+        confirmLabel: "Unlock",
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
     setUnlockingId(invoiceId);
     setCheckNotice(null);
     try {
@@ -536,12 +553,38 @@ export function TransactionsTable({
       );
       return;
     }
-    const lineCount = invoiceSummaries[transaction.invoiceId]?.lineCount ?? 1;
-    const what =
-      lineCount > 1
-        ? `this visit (${lineCount} procedures)`
-        : "this transaction";
-    if (!window.confirm(`Remove ${what} for ${transaction.patientName}?`)) {
+    const summary = invoiceSummaries[transaction.invoiceId];
+    const lineCount = summary?.lineCount ?? 1;
+    const ok = await confirm({
+      title: lineCount > 1 ? "Remove this visit?" : "Remove this transaction?",
+      message:
+        lineCount > 1
+          ? `All ${lineCount} procedures and their payments are removed. Deleted items are kept for 30 days; only the superuser can restore them.`
+          : "The procedure and its payments are removed. Deleted items are kept for 30 days; only the superuser can restore them.",
+      details: (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+          <dt className="text-zinc-500 dark:text-zinc-400">Patient</dt>
+          <dd className="font-medium">{transaction.patientName}</dd>
+          <dt className="text-zinc-500 dark:text-zinc-400">Date</dt>
+          <dd>{transaction.date}</dd>
+          <dt className="text-zinc-500 dark:text-zinc-400">Procedure</dt>
+          <dd className="break-words">{transaction.procedure || "—"}</dd>
+          <dt className="text-zinc-500 dark:text-zinc-400">Total</dt>
+          <dd className="tabular-nums">
+            {currencyFormatter.format(summary ? summary.totalDue : transaction.amountPaid)}
+          </dd>
+          {summary?.invoiceNumber && (
+            <>
+              <dt className="text-zinc-500 dark:text-zinc-400">Invoice</dt>
+              <dd>{summary.invoiceNumber}</dd>
+            </>
+          )}
+        </dl>
+      ),
+      confirmLabel: "Remove",
+      tone: "danger",
+    });
+    if (!ok) {
       return;
     }
     setRemovingId(transaction.id);
@@ -1068,6 +1111,7 @@ export function TransactionsTable({
       </table>
     </div>
     {editModal}
+    {confirmDialog}
     </>
   );
 }

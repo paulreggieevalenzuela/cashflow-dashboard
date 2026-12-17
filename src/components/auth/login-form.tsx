@@ -17,7 +17,7 @@ export function LoginForm({
   notice,
   returnTo = "/cashflow",
 }: {
-  /** Shown above the form, e.g. "You were signed out after 30 minutes…". */
+  /** Shown above the form, e.g. "You were signed out after 2 hours…". */
   notice?: string;
   /** Where to go after signing in (already checked to be inside the app). */
   returnTo?: string;

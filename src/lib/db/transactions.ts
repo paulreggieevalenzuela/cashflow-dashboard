@@ -687,17 +687,126 @@ export async function deleteTransaction(
 export type DentistSalesRow = {
   dentistUserId: string;
   dentistName: string;
+  /**
+   * What was COLLECTED for this dentist's procedures (payments received,
+   * shared over the visit's lines by price), not what was billed. Named
+   * netCollection for the screens that show it.
+   */
   netCollection: number;
   commissionAmount: number;
   transactionCount: number;
 };
 
+/** Money collected for one dentist, procedure, patient and month. */
+type CollectedRow = {
+  dentistUserId: string | null;
+  procedure: string;
+  patientName: string;
+  /** "YYYY-MM": the month the money was received (Manila). */
+  ym: string;
+  collected: number;
+};
+
 /**
- * Ranks dentists by total net collection over an optional date range
- * (`from`/`to`, inclusive, `YYYY-MM-DD`) — the basis for the "top sales"
- * leaderboard on the Performance page. Only counts transactions linked to a
- * real dentist account; unlinked rows (see `resolveCommissionLinks`) can't
- * be attributed to anyone and are excluded rather than guessed at.
+ * Money actually received for procedure lines (clinic, December 2026): a
+ * ₱30,000 Ortho Balance paid ₱1,000 a month counts ₱1,000 in each month
+ * it is paid, not ₱30,000 when it was billed. Each payment is shared over
+ * its visit's lines by their price (a visit has one dentist, so it all goes
+ * to them) and counted in the month it was paid. Old imported lines with no
+ * visit record were saved as paid: they count in full on their own date.
+ */
+async function getCollectedRows(filter: {
+  dentistUserId?: string;
+}): Promise<CollectedRow[]> {
+  const visitTotals = db
+    .select({
+      invoiceId: transactions.invoiceId,
+      total: sql<string>`sum(${transactions.amountPaid})`.as("visit_total"),
+    })
+    .from(transactions)
+    .where(isNotNull(transactions.invoiceId))
+    .groupBy(transactions.invoiceId)
+    .as("visit_totals");
+  const dentistFilter = filter.dentistUserId
+    ? eq(transactions.dentistUserId, filter.dentistUserId)
+    : isNotNull(transactions.dentistUserId);
+  const paidMonth = sql<string>`to_char(${payments.paidAt} at time zone 'Asia/Manila', 'YYYY-MM')`;
+  const [fromPayments, legacy] = await Promise.all([
+    db
+      .select({
+        dentistUserId: transactions.dentistUserId,
+        procedure: transactions.procedure,
+        patientName: transactions.patientName,
+        ym: paidMonth,
+        collected: sql<string>`coalesce(sum(${payments.amount} * ${transactions.amountPaid} / nullif(${visitTotals.total}, 0)), 0)`,
+      })
+      .from(payments)
+      .innerJoin(transactions, eq(transactions.invoiceId, payments.invoiceId))
+      .innerJoin(visitTotals, eq(visitTotals.invoiceId, transactions.invoiceId))
+      .where(dentistFilter)
+      .groupBy(
+        transactions.dentistUserId,
+        transactions.procedure,
+        transactions.patientName,
+        paidMonth,
+      ),
+    db
+      .select({
+        dentistUserId: transactions.dentistUserId,
+        procedure: transactions.procedure,
+        patientName: transactions.patientName,
+        ym: sql<string>`substring(${transactions.date}, 1, 7)`,
+        collected: sql<string>`coalesce(sum(${transactions.amountPaid}), 0)`,
+      })
+      .from(transactions)
+      .where(and(dentistFilter, isNull(transactions.invoiceId)))
+      .groupBy(
+        transactions.dentistUserId,
+        transactions.procedure,
+        transactions.patientName,
+        sql`substring(${transactions.date}, 1, 7)`,
+      ),
+  ]);
+  return [...fromPayments, ...legacy].map((row) => ({
+    dentistUserId: row.dentistUserId,
+    procedure: row.procedure,
+    patientName: row.patientName,
+    ym: row.ym,
+    collected: Number(row.collected),
+  }));
+}
+
+/** Adds up collected money by a key. */
+function sumCollected(
+  rows: CollectedRow[],
+  keyOf: (row: CollectedRow) => string,
+): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    totals.set(key, (totals.get(key) ?? 0) + row.collected);
+  }
+  for (const [key, value] of totals) totals.set(key, round2(value));
+  return totals;
+}
+
+/** "2026-07" -> the month, quarter ("2026-Q3") or year ("2026") it falls in. */
+function periodOfMonth(ym: string, granularity: SalesPeriod): string {
+  if (granularity === "year") return ym.slice(0, 4);
+  if (granularity === "quarter") {
+    return `${ym.slice(0, 4)}-Q${Math.ceil(Number(ym.slice(5, 7)) / 3)}`;
+  }
+  return ym;
+}
+
+/**
+ * Ranks dentists by the money COLLECTED for their procedures (see
+ * `getCollectedRows`): the basis for the "top sales" leaderboard on the
+ * Performance page. Only counts transactions linked to a real dentist
+ * account; unlinked rows (see `resolveCommissionLinks`) can't be
+ * attributed to anyone and are excluded rather than guessed at.
+ * Commission stays what was saved on each procedure (clinic decision,
+ * 1 Dec 2026: on the billed price).
  */
 export async function getDentistLeaderboard({
   from,
@@ -714,22 +823,27 @@ export async function getDentistLeaderboard({
   // commission column is what each dentist EARNED: their own commission on
   // visits where they are the main dentist, plus their half of every visit
   // they were transferred.
-  const [rows, shared] = await Promise.all([
+  const [rows, shared, collectedRows] = await Promise.all([
     db
       .select({
         dentistUserId: transactions.dentistUserId,
         dentistName: users.name,
-        netCollection: sql<string>`coalesce(sum(${transactions.netCollection}), 0)`,
         commissionAmount: sql<string>`coalesce(sum(${transactions.commissionAmount}), 0)`,
         transactionCount: visitCount,
       })
       .from(transactions)
       .innerJoin(users, eq(users.id, transactions.dentistUserId))
       .where(and(...conditions))
-      .groupBy(transactions.dentistUserId, users.name)
-      .orderBy(desc(sql`sum(${transactions.netCollection})`)),
+      .groupBy(transactions.dentistUserId, users.name),
     getTransferredCommissionByDentist({ from, to }),
+    getCollectedRows({}),
   ]);
+  const inRange = (ym: string) =>
+    (!from || ym >= from.slice(0, 7)) && (!to || ym <= to.slice(0, 7));
+  const collected = sumCollected(
+    collectedRows.filter((row) => inRange(row.ym)),
+    (row) => row.dentistUserId ?? "",
+  );
 
   const result: DentistSalesRow[] = rows.map((row) => {
     const id = row.dentistUserId as string;
@@ -737,7 +851,7 @@ export async function getDentistLeaderboard({
     return {
       dentistUserId: id,
       dentistName: row.dentistName,
-      netCollection: Number(row.netCollection),
+      netCollection: collected.get(id) ?? 0,
       commissionAmount: round2(Number(row.commissionAmount) + (extra?.amount ?? 0)),
       transactionCount: row.transactionCount,
     };
@@ -755,7 +869,7 @@ export async function getDentistLeaderboard({
       });
     }
   }
-  return result;
+  return result.sort((a, b) => b.netCollection - a.netCollection);
 }
 
 /**
@@ -795,17 +909,17 @@ export type SalesPeriod = "month" | "quarter" | "year";
 export type SalesPeriodRow = {
   /** e.g. "2026-07" (month), "2026-Q3" (quarter), "2026" (year). */
   periodLabel: string;
+  /** Money collected in the period (by the date it was received). */
   netCollection: number;
   commissionAmount: number;
   transactionCount: number;
 };
 
 /**
- * Sales bucketed by month, quarter, or year — either for one dentist (their
- * own Performance view) or clinic-wide (`dentistUserId` omitted). Derived
- * straight from `date` (`YYYY-MM-DD` text) rather than the stored
- * `month`/`year` display columns, since those store the month as a name
- * ("July") which isn't simple to bucket into quarters in SQL.
+ * Collected money, commission and visits by month, quarter or year, either
+ * for one dentist (their own Performance view) or clinic-wide
+ * (`dentistUserId` omitted). Collected counts in the period the money was
+ * received; commission and visits in the period of the visit date.
  */
 export async function getSalesByPeriod({
   dentistUserId,
@@ -837,36 +951,58 @@ export async function getSalesByPeriod({
     ? sql<string>`coalesce(sum(case when ${transactions.dentistUserId} = ${dentistUserId} then ${transactions.commissionAmount} else 0 end), 0) + coalesce(sum(case when ${transactions.transferDentistUserId} = ${dentistUserId} then ${transactions.transferCommissionAmount} else 0 end), 0)`
     : sql<string>`coalesce(sum(${transactions.commissionAmount} + ${transactions.transferCommissionAmount}), 0)`;
 
-  const rows = await db
-    .select({
-      periodLabel: periodExpr,
-      netCollection: sql<string>`coalesce(sum(case when ${isMain} then ${transactions.netCollection} else 0 end), 0)`,
-      commissionAmount: earned,
-      transactionCount: sql<number>`count(distinct case when ${isMain} then ${visitKey} end)::int`,
-    })
-    .from(transactions)
-    .where(whereClause)
-    .groupBy(periodExpr)
-    .orderBy(periodExpr);
-
-  return rows.map((row) => ({
-    periodLabel: row.periodLabel,
-    netCollection: Number(row.netCollection),
-    commissionAmount: Number(row.commissionAmount),
-    transactionCount: row.transactionCount,
-  }));
+  const [rows, collectedRows] = await Promise.all([
+    db
+      .select({
+        periodLabel: periodExpr,
+        commissionAmount: earned,
+        transactionCount: sql<number>`count(distinct case when ${isMain} then ${visitKey} end)::int`,
+      })
+      .from(transactions)
+      .where(whereClause)
+      .groupBy(periodExpr)
+      .orderBy(periodExpr),
+    getCollectedRows({ dentistUserId }),
+  ]);
+  const collected = sumCollected(collectedRows, (row) =>
+    periodOfMonth(row.ym, granularity),
+  );
+  const byPeriod = new Map<string, SalesPeriodRow>();
+  for (const row of rows) {
+    byPeriod.set(row.periodLabel, {
+      periodLabel: row.periodLabel,
+      netCollection: collected.get(row.periodLabel) ?? 0,
+      commissionAmount: Number(row.commissionAmount),
+      transactionCount: row.transactionCount,
+    });
+  }
+  // A month with payments for older visits, and no visit of its own.
+  for (const [period, amount] of collected) {
+    if (!byPeriod.has(period)) {
+      byPeriod.set(period, {
+        periodLabel: period,
+        netCollection: amount,
+        commissionAmount: 0,
+        transactionCount: 0,
+      });
+    }
+  }
+  return [...byPeriod.values()].sort((a, b) =>
+    a.periodLabel.localeCompare(b.periodLabel),
+  );
 }
 
 export type DentistProcedureRow = {
   procedure: string;
   transactionCount: number;
+  /** Money collected for this procedure. */
   netCollection: number;
   commissionAmount: number;
 };
 
 /**
- * Per-procedure breakdown for one dentist — how much of their net
- * collection/commission came from each kind of procedure. Grouped by the
+ * Per-procedure breakdown for one dentist: how much was collected and how
+ * much commission came from each kind of procedure. Grouped by the
  * free-text `procedure` column (not `procedureId`) so it still reflects
  * every transaction the dentist is linked to, even ones from before the
  * `procedures` table existed or whose name didn't resolve to a row.
@@ -874,37 +1010,41 @@ export type DentistProcedureRow = {
 export async function getDentistProcedureBreakdown(
   dentistUserId: string,
 ): Promise<DentistProcedureRow[]> {
-  const rows = await db
-    .select({
-      procedure: transactions.procedure,
-      transactionCount: sql<number>`count(*)::int`,
-      netCollection: sql<string>`coalesce(sum(case when ${transactions.dentistUserId} = ${dentistUserId} then ${transactions.netCollection} else 0 end), 0)`,
-      commissionAmount: sql<string>`coalesce(sum(case when ${transactions.dentistUserId} = ${dentistUserId} then ${transactions.commissionAmount} else 0 end), 0) + coalesce(sum(case when ${transactions.transferDentistUserId} = ${dentistUserId} then ${transactions.transferCommissionAmount} else 0 end), 0)`,
-    })
-    .from(transactions)
-    .where(
-      and(
-        or(
-          eq(transactions.dentistUserId, dentistUserId),
-          eq(transactions.transferDentistUserId, dentistUserId),
+  const [rows, collectedRows] = await Promise.all([
+    db
+      .select({
+        procedure: transactions.procedure,
+        transactionCount: sql<number>`count(*)::int`,
+        commissionAmount: sql<string>`coalesce(sum(case when ${transactions.dentistUserId} = ${dentistUserId} then ${transactions.commissionAmount} else 0 end), 0) + coalesce(sum(case when ${transactions.transferDentistUserId} = ${dentistUserId} then ${transactions.transferCommissionAmount} else 0 end), 0)`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          or(
+            eq(transactions.dentistUserId, dentistUserId),
+            eq(transactions.transferDentistUserId, dentistUserId),
+          ),
+          ne(transactions.procedure, CHECK_IN_PLACEHOLDER),
         ),
-        ne(transactions.procedure, CHECK_IN_PLACEHOLDER),
-      ),
-    )
-    .groupBy(transactions.procedure)
-    .orderBy(desc(sql`sum(${transactions.netCollection})`));
-
-  return rows.map((row) => ({
-    procedure: row.procedure,
-    transactionCount: row.transactionCount,
-    netCollection: Number(row.netCollection),
-    commissionAmount: Number(row.commissionAmount),
-  }));
+      )
+      .groupBy(transactions.procedure),
+    getCollectedRows({ dentistUserId }),
+  ]);
+  const collected = sumCollected(collectedRows, (row) => row.procedure);
+  return rows
+    .map((row) => ({
+      procedure: row.procedure,
+      transactionCount: row.transactionCount,
+      netCollection: collected.get(row.procedure) ?? 0,
+      commissionAmount: Number(row.commissionAmount),
+    }))
+    .sort((a, b) => b.netCollection - a.netCollection);
 }
 
 export type DentistPatientRow = {
   patientName: string;
   visitCount: number;
+  /** Money collected from this patient for the dentist's procedures. */
   netCollection: number;
   lastVisitDate: string;
 };
@@ -919,27 +1059,29 @@ export type DentistPatientRow = {
 export async function getDentistPatients(
   dentistUserId: string,
 ): Promise<DentistPatientRow[]> {
-  const rows = await db
-    .select({
-      patientName: transactions.patientName,
-      visitCount: sql<number>`count(*)::int`,
-      netCollection: sql<string>`coalesce(sum(case when ${transactions.dentistUserId} = ${dentistUserId} then ${transactions.netCollection} else 0 end), 0)`,
-      lastVisitDate: sql<string>`max(${transactions.date})`,
-    })
-    .from(transactions)
-    .where(
-      or(
-        eq(transactions.dentistUserId, dentistUserId),
-        eq(transactions.transferDentistUserId, dentistUserId),
-      ),
-    )
-    .groupBy(transactions.patientName)
-    .orderBy(desc(sql`max(${transactions.date})`));
-
+  const [rows, collectedRows] = await Promise.all([
+    db
+      .select({
+        patientName: transactions.patientName,
+        visitCount: sql<number>`count(*)::int`,
+        lastVisitDate: sql<string>`max(${transactions.date})`,
+      })
+      .from(transactions)
+      .where(
+        or(
+          eq(transactions.dentistUserId, dentistUserId),
+          eq(transactions.transferDentistUserId, dentistUserId),
+        ),
+      )
+      .groupBy(transactions.patientName)
+      .orderBy(desc(sql`max(${transactions.date})`)),
+    getCollectedRows({ dentistUserId }),
+  ]);
+  const collected = sumCollected(collectedRows, (row) => row.patientName);
   return rows.map((row) => ({
     patientName: row.patientName,
     visitCount: row.visitCount,
-    netCollection: Number(row.netCollection),
+    netCollection: collected.get(row.patientName) ?? 0,
     lastVisitDate: row.lastVisitDate,
   }));
 }

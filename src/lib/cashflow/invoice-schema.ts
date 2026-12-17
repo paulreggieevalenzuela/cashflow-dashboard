@@ -170,6 +170,11 @@ export const InvoiceInputSchema = z.object({
     .optional(),
   lines: z.array(InvoiceLineInputSchema).min(1, "Add at least one procedure."),
   payment: InvoicePaymentInputSchema.optional(),
+  /**
+   * More payments received with a new visit, each its own way (e.g. ₱30,000
+   * cash and ₱30,000 card). Add only; ignored when editing.
+   */
+  extraPayments: z.array(InvoicePaymentInputSchema).max(4).optional(),
 })
 .superRefine((input, ctx) => {
   const transferProblem = transferDentistError(
@@ -202,6 +207,35 @@ export const InvoiceInputSchema = z.object({
       });
     }
   }
+  // Money received needs to say how it was paid (clinic, December 2026):
+  // the payment type decides the merchant fee, the Day end and HMO billing.
+  if (
+    input.payment &&
+    input.payment.amount > 0 &&
+    !(input.payment.paymentType ?? "").trim()
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["payment", "paymentType"],
+      message: "Choose the payment type for the amount received.",
+    });
+  }
+  (input.extraPayments ?? []).forEach((extra, index) => {
+    if (!(extra.amount > 0)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["extraPayments", index, "amount"],
+        message: "Enter the amount, or remove this payment.",
+      });
+    }
+    if (!(extra.paymentType ?? "").trim()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["extraPayments", index, "paymentType"],
+        message: "Choose how this payment was made.",
+      });
+    }
+  });
   if (input.recallReason && !input.recallDate) {
     ctx.addIssue({
       code: "custom",

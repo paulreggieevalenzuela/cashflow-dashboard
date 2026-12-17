@@ -126,6 +126,13 @@ export default async function PerformancePage({
               ? "Your sales and commission, based on transactions linked to your account."
               : "Your bonus, based on transactions you recorded that have a bonus rate set."}
         </p>
+        {showDentistSection && (
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            Collected is the money actually received, in the month it was
+            paid: a ₱30,000 balance paid ₱1,000 a month counts ₱1,000 each
+            month. Commission is what was saved with each procedure.
+          </p>
+        )}
       </div>
 
       {showDentistSection && (

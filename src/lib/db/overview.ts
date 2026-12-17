@@ -1,11 +1,14 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { expenses, invoices, payments, transactions } from "@/lib/db/schema";
+import { branches, expenses, invoices, payments, transactions } from "@/lib/db/schema";
 import {
+  buildBranchBreakdown,
   buildOverviewData,
+  type BranchStat,
   type OverviewData,
   type OverviewRaw,
 } from "@/lib/cashflow/overview-data";
+import type { Granularity } from "@/lib/cashflow/dashboard-metrics";
 
 const month = (column: typeof transactions.date | typeof expenses.date) =>
   sql<string>`substr(${column}, 1, 7)`;
@@ -211,4 +214,74 @@ export async function getOverviewData(input: {
   };
 
   return buildOverviewData(raw, input.referenceDate);
+}
+
+/**
+ * Every branch's figures side by side (visits, billed, collected, net
+ * collection, expenses) for the period containing `referenceDate`, for the
+ * Overview's "By branch" card. Three small grouped queries for the year.
+ */
+export async function getBranchBreakdown(input: {
+  referenceDate: Date;
+}): Promise<Record<Granularity, BranchStat[]>> {
+  const yearStart = `${input.referenceDate.getFullYear()}-01-01`;
+  const paidMonth = sql<string>`to_char(${payments.paidAt} at time zone 'Asia/Manila', 'YYYY-MM')`;
+  const paymentBranch = sql<string | null>`coalesce(${invoices.branchId}, ${transactions.branchId})`;
+  const [branchList, sales, collected, spent] = await Promise.all([
+    db.select({ id: branches.id, name: branches.name }).from(branches),
+    db
+      .select({
+        branchId: transactions.branchId,
+        ym: month(transactions.date),
+        visits: sql<number>`count(distinct coalesce(${transactions.invoiceId}::text, ${transactions.id}))::int`,
+        amountPaid: sql<string>`coalesce(sum(${transactions.amountPaid}), 0)`,
+        netCollection: sql<string>`coalesce(sum(${transactions.netCollection}), 0)`,
+      })
+      .from(transactions)
+      .where(gte(transactions.date, yearStart))
+      .groupBy(transactions.branchId, sql`2`),
+    db
+      .select({
+        branchId: paymentBranch,
+        ym: paidMonth,
+        total: sql<string>`coalesce(sum(${payments.amount}), 0)`,
+      })
+      .from(payments)
+      .leftJoin(invoices, eq(invoices.id, payments.invoiceId))
+      .leftJoin(transactions, eq(transactions.id, payments.transactionId))
+      .where(sql`(${payments.paidAt} at time zone 'Asia/Manila')::date >= ${yearStart}::date`)
+      .groupBy(sql`1`, sql`2`),
+    db
+      .select({
+        branchId: expenses.branchId,
+        ym: month(expenses.date),
+        total: sql<string>`coalesce(sum(${expenses.amount}), 0)`,
+      })
+      .from(expenses)
+      .where(gte(expenses.date, yearStart))
+      .groupBy(expenses.branchId, sql`2`),
+  ]);
+  return buildBranchBreakdown(
+    {
+      branches: branchList,
+      sales: sales.map((row) => ({
+        branchId: row.branchId,
+        ym: row.ym,
+        visits: row.visits,
+        amountPaid: Number(row.amountPaid),
+        netCollection: Number(row.netCollection),
+      })),
+      collected: collected.map((row) => ({
+        branchId: row.branchId,
+        ym: row.ym,
+        total: Number(row.total),
+      })),
+      expenses: spent.map((row) => ({
+        branchId: row.branchId,
+        ym: row.ym,
+        total: Number(row.total),
+      })),
+    },
+    input.referenceDate,
+  );
 }

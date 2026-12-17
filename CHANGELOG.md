@@ -10,11 +10,14 @@ Commission fixes from the clinic's December check, phones fit the screen, and a 
 
 ### Fixed
 
-- **A line never earns more commission than its amount.** A fixed peso rate
-  bigger than the line is cut down to the line's amount: a Temporary Filling
-  billed ₱100 to Avega with a ₱250 HMO rate now earns ₱100 (Laborte,
-  Dec 1). HMO lines of ₱250 or more still earn ₱250. The Rate column shows
-  "₱250 (HMO), up to the line amount" when this happens.
+- **A fixed HMO peso value only applies to HMO lines worth at least that
+  much.** A cheaper HMO line earns the regular rate instead: a Temporary
+  Filling billed ₱100 to Avega with Dr. Perez's ₱250 HMO value now earns
+  10% = ₱10 (Laborte, Dec 1), like any other Temporary Filling. HMO lines of
+  ₱250 or more still earn ₱250.
+- **A line never earns more commission than its amount.** Any other fixed
+  peso rate bigger than the line is cut down to the line's amount; the Rate
+  column then says "up to the line amount".
 - **An own rate overrides only what it sets.** A dentist's own rate that
   only sets an HMO value (e.g. Dr. Perez's Temporary Filling: ₱250 on HMO,
   0% otherwise) now keeps the tier's regular rate for cash and other
@@ -24,7 +27,58 @@ Commission fixes from the clinic's December check, phones fit the screen, and a 
 
 ### Added
 
+- **Overview per branch.** A **Branch** picker next to Month: All
+  branches, or one clinic (every card then shows that clinic only). On All
+  branches a **By branch** card lists each clinic side by side for the
+  period (transactions, amount paid, collected, net collection, expenses)
+  with an All branches total; a clinic's name opens its own Overview. People
+  with several clinics pick among theirs; one clinic = that clinic only.
+- **Add another payment** when adding a transaction ("Payment received
+  now"): a visit paid two or more ways (e.g. ₱60,000: ₱30,000 cash +
+  ₱30,000 card) is saved once, with one invoice number. Each payment row
+  has its own amount, payment type (required) and reference no.; up to 5
+  payments. The card fee is worked out on the card part only; the Day end
+  shows each payment under its own method. "Paid in full" on the first row
+  fills in what the other rows leave. The total can't be more than the
+  amount due. A saved visit's payments are still added in its Payments
+  panel.
+- **HMO billing: search and pages.** A search box (patient, HMO, company,
+  account no., LOA, "LOA pending", procedure, visit ID, billing no.) and
+  page-by-page lists (10 / 25 / 50 / 100 per page) for the preview lines and
+  the saved billings. Searching only narrows what is shown: Generate
+  billing still takes every line of the range, and says so.
+- **Remove / unlock / check pop-ups in the app's own style** (Transactions
+  list and the visit page) instead of the browser's plain box: what is being
+  removed (patient, date, procedure, total, invoice), a red Remove button,
+  Cancel focused by default, Esc to close.
+- **Search on the Commission report**: type a patient, visit ID, dentist,
+  branch, procedure, HMO or rate; every word must match. The totals and the
+  Excel / CSV downloads follow the search.
 - **"Software"** in the expense Particulars (categories).
+
+### Changed
+
+- **Add transaction: the payment type is required when an amount is
+  received** ("Payment received now"). Checked on screen and by the server;
+  with no amount, it can still be left blank.
+- **Add / Edit transaction: a refused save lists what is missing.** Above
+  the Save button: "Please complete or fix these fields before saving:"
+  with each field by name and what's wrong (e.g. "Payment type — Choose the
+  payment type for the amount received", "Procedure 2 · Price — ..."), for
+  checks on screen and on the server alike. The fields stay outlined in red.
+- **Performance counts what was collected, not what was billed.** A
+  ₱30,000 Ortho Balance paid ₱1,000 a month now shows ₱1,000 in each month
+  it is paid (by payment date), not ₱30,000 in the month it was billed. The
+  leaderboard, Sales over time, per-procedure and per-patient tables now
+  show **Collected**. Each payment is shared over its visit's procedures by
+  price. Commission is unchanged (still saved on the billed price).
+- **Signed out after 2 hours without activity** (was 30 minutes). The
+  "Stay signed in" box still appears 5 minutes before the end, and a
+  sign-in still lasts at most 12 hours in total.
+- **Nobody can type a procedure that isn't on the price list**, owners and
+  admins included (the "Type a procedure not on the price list" privilege
+  from 0.12.0 is removed). Add a missing procedure under Transactions →
+  Procedures first. Old visits with such a name can still be edited.
 
 ### Mobile: everything fits the screen
 

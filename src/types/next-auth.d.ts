@@ -21,7 +21,7 @@ declare module "next-auth" {
     } & DefaultSession["user"];
     /** Raised whenever the person's password changes (ends old sign-ins). */
     sessionVersion: number;
-    /** Seconds left before the login ends (30-minute idle rule). */
+    /** Seconds left before the login ends (2-hour idle rule). */
     expiresInSeconds: number;
     /** False when the 12-hour limit, not inactivity, is what ends the login. */
     canExtend: boolean;

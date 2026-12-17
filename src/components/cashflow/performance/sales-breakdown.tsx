@@ -93,7 +93,7 @@ export function SalesBreakdown({
           points={rows.map((row) => ({ label: row.periodLabel, total: row.netCollection }))}
           color={BRAND_LINE_COLOR}
           formatValue={(value) => currencyFormatter.format(value)}
-          ariaLabel={`Net collection by ${activeMeta.label.toLowerCase()} period`}
+          ariaLabel={`Collected by ${activeMeta.label.toLowerCase()} period`}
         />
       )}
 
@@ -102,7 +102,7 @@ export function SalesBreakdown({
           <thead className="bg-zinc-50 text-xs uppercase tracking-wide text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
             <tr>
               <th className="px-4 py-3 font-medium">Period</th>
-              <th className="px-4 py-3 text-right font-medium">Net collection</th>
+              <th className="px-4 py-3 text-right font-medium">Collected</th>
               {showCommission && (
                 <th className="px-4 py-3 text-right font-medium">{commissionLabel}</th>
               )}

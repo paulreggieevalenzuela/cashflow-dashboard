@@ -30,12 +30,17 @@ export function HmoBillingTable({
   showHmo = false,
   emptyText = "No HMO lines for this range.",
   minWidth = 980,
+  startIndex = 0,
+  totalLabel = "Total amount of billing",
 }: {
   lines: HmoBillingLine[];
   total: number;
   showHmo?: boolean;
   emptyText?: string;
   minWidth?: number;
+  /** Lines before this page, so "No." keeps counting across pages. */
+  startIndex?: number;
+  totalLabel?: string;
 }) {
   const columns = showHmo ? 11 : 10;
   return (
@@ -73,7 +78,7 @@ export function HmoBillingTable({
             lines.map((line, index) => (
               <tr key={`${line.transactionId}-${index}`}>
                 <td className="px-3 py-2.5 tabular-nums text-zinc-500">
-                  {index + 1}
+                  {startIndex + index + 1}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5">
                   {shortDate(line.visitDate)}
@@ -117,7 +122,7 @@ export function HmoBillingTable({
           <tfoot>
             <tr className="border-t border-zinc-300 bg-zinc-50 font-semibold dark:border-zinc-700 dark:bg-zinc-900">
               <td colSpan={columns - 1} className="px-3 py-3 text-right">
-                Total amount of billing
+                {totalLabel}
               </td>
               <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
                 {pesoFormat.format(total)}
