@@ -117,7 +117,8 @@ export function TransactionsPagination({
           disabled={page <= 1}
           aria-label="First page"
           title="First page"
-          className={NAV_BUTTON_CLASSES}
+          // First / last page buttons only where there is room (not on phones).
+          className={`${NAV_BUTTON_CLASSES} max-sm:hidden`}
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -192,7 +193,8 @@ export function TransactionsPagination({
           disabled={page >= totalPages}
           aria-label="Last page"
           title="Last page"
-          className={NAV_BUTTON_CLASSES}
+          // First / last page buttons only where there is room (not on phones).
+          className={`${NAV_BUTTON_CLASSES} max-sm:hidden`}
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"

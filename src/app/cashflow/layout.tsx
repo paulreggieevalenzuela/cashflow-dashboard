@@ -11,6 +11,7 @@ import { managerRoleOf } from "@/lib/auth/permissions";
 import type { UserRole } from "@/lib/cashflow/user-schema";
 import { BranchPolicyProvider } from "@/components/cashflow/branch-policy-context";
 import { CapabilitiesProvider } from "@/components/cashflow/capabilities-context";
+import { StackedTables } from "@/components/cashflow/stacked-tables";
 import { PaymentMethodsProvider } from "@/components/cashflow/payment-methods-context";
 import { getCustomPaymentMethods } from "@/lib/cashflow/payment-methods";
 import { countDeletedItems } from "@/lib/db/deleted-items";
@@ -101,6 +102,7 @@ export default async function CashflowLayout({ children }: { children: ReactNode
         <LegalLinks />
       </footer>
       <RouteFocusManager />
+      <StackedTables />
       {/* 30-minute login: quiet extension while in use, the 5-minute
           "Stay signed in" pop-up, and sign-out on expiry. */}
       {session && <SessionGuard session={session} />}

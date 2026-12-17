@@ -188,6 +188,7 @@ export function commissionBase(amount: number, line: CommissionVatInput): number
  *   or own %), so a procedure without an HMO rate does not earn ₱0 on an
  *   HMO visit.
  * - A Consultation paid by an HMO earns nothing, whatever rate is set.
+ * - Never more than the line's amount (a fixed peso rate is cut down to it).
  * - Nothing set for the dentist and procedure (or only a 0%): the default %
  *   when one is configured, for every procedure except X-rays.
  */
@@ -221,25 +222,50 @@ export type CommissionDetail = {
     | "none"
     /** A Consultation paid by an HMO: no commission, whatever the rate. */
     | "hmo_consultation";
+  /** Set when the rate came to more than the line's amount and was cut
+   * down to it: what the rate alone would have paid. */
+  cappedFrom?: number;
   /** The % or peso figure used (null for "none"). */
   value: number | null;
 };
 
-/** `computeCommission` with what it was based on, for the Rate column. */
+type CommissionOptions = {
+  procedureName?: string | null;
+  /** The procedure's VAT type on the price list (decides when given). */
+  priceListVatType?: ProcedureVatType | null;
+  /** The line's VAT type ("vat_exempt" = VAT already removed). */
+  vatType?: string | null;
+  /** PWD / Senior Citizen discounts already removed the VAT. */
+  discountReason?: string | null;
+  defaultPercent?: number | null;
+};
+
+/**
+ * `computeCommission` with what it was based on, for the Rate column.
+ *
+ * A line never earns more than it brought in (clinic, December 2026): a
+ * fixed peso rate bigger than the line's amount is cut down to the amount,
+ * e.g. a ₱250 HMO rate on a Temporary Filling billed ₱100 to Avega earns
+ * ₱100. `cappedFrom` then holds the rate's own figure.
+ */
 export function computeCommissionDetail(
   amount: number,
   paymentType: string | null | undefined,
   rate: CommissionRateSetting | undefined,
-  options: {
-    procedureName?: string | null;
-    /** The procedure's VAT type on the price list (decides when given). */
-    priceListVatType?: ProcedureVatType | null;
-    /** The line's VAT type ("vat_exempt" = VAT already removed). */
-    vatType?: string | null;
-    /** PWD / Senior Citizen discounts already removed the VAT. */
-    discountReason?: string | null;
-    defaultPercent?: number | null;
-  } = {},
+  options: CommissionOptions = {},
+): CommissionDetail {
+  const detail = uncappedCommissionDetail(amount, paymentType, rate, options);
+  const ceiling = round2(Math.max(amount, 0));
+  return detail.amount > ceiling
+    ? { ...detail, amount: ceiling, cappedFrom: detail.amount }
+    : detail;
+}
+
+function uncappedCommissionDetail(
+  amount: number,
+  paymentType: string | null | undefined,
+  rate: CommissionRateSetting | undefined,
+  options: CommissionOptions,
 ): CommissionDetail {
   // Clinic rule (Nov 2026): no commission on an HMO-paid Consultation.
   if (isHmoPayment(paymentType) && isConsultationProcedure(options.procedureName)) {
@@ -292,11 +318,14 @@ export function computeCommissionDetail(
 
 /** The Rate column text, e.g. "10%", "10% (HMO)", "₱250 (HMO)", "₱70". */
 export function describeCommissionDetail(
-  detail: Pick<CommissionDetail, "basis" | "value">,
+  detail: Pick<CommissionDetail, "basis" | "value" | "cappedFrom">,
   paymentType?: string | null,
 ): string {
   if (detail.basis === "hmo_consultation") return "None (HMO consultation)";
   if (detail.basis === "none" || detail.value === null) return "";
+  if (detail.cappedFrom !== undefined) {
+    return `${describeCommissionDetail({ basis: detail.basis, value: detail.value }, paymentType)}, up to the line amount`;
+  }
   const hmo = isHmoPayment(paymentType) ? " (HMO)" : "";
   const number = Number.isInteger(detail.value)
     ? String(detail.value)

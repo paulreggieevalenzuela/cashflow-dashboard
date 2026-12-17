@@ -23,12 +23,29 @@ export function tierLabel(tier: number): string {
  * The rate a (dentist, procedure) pair earns: the dentist's own individual
  * rate when there is one (an override), otherwise the rate their tier gives
  * that procedure, otherwise nothing.
+ *
+ * An own rate overrides only what it sets (clinic, December 2026). An own
+ * rate that only sets an HMO value (e.g. "₱250 on HMO", with 0% and no peso
+ * value for everything else) keeps the tier's regular rate for cash and
+ * other payments, so a cash Temporary Filling is not left with no
+ * commission.
  */
 export function resolveRateSetting(input: {
   individual: CommissionRateSetting | undefined;
   tierRate: CommissionRateSetting | undefined;
 }): CommissionRateSetting | undefined {
-  return input.individual ?? input.tierRate;
+  const { individual, tierRate } = input;
+  if (!individual) return tierRate;
+  if (!tierRate) return individual;
+  const ownRegularSet =
+    individual.ratePercent > 0 || (individual.pesoValue ?? null) !== null;
+  return ownRegularSet
+    ? individual
+    : {
+        ...individual,
+        ratePercent: tierRate.ratePercent,
+        pesoValue: tierRate.pesoValue ?? null,
+      };
 }
 
 /** A tier rate as short text for the tier table, e.g. "25%", "₱70". */
