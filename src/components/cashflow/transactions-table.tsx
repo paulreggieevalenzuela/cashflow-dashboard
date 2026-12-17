@@ -619,6 +619,161 @@ export function TransactionsTable({
     );
   }
 
+  /** What one visit shows, for the table row and the phone card alike. */
+  function rowView(transaction: CashflowTransaction) {
+    const summary = transaction.invoiceId
+      ? invoiceSummaries[transaction.invoiceId]
+      : undefined;
+    const check = checkOf(transaction.invoiceId);
+    const isChecked = isVisitLocked(check);
+    // Nobody edits a checked visit directly: unlock it first.
+    const checkedLock = isChecked;
+    const canTick = eligible(transaction);
+    const why =
+      !isChecked && canVerify
+        ? canCheckVisit({
+            status: summary?.status ?? "",
+            procedures: [transaction.procedure],
+            state: "none",
+          })
+        : null;
+
+    const branchCell = (
+      <>
+        {isChecked ? (
+          canUnlock ? (
+            <button
+              type="button"
+              onClick={() =>
+                transaction.invoiceId && void handleUnlock(transaction.invoiceId)
+              }
+              disabled={unlockingId === transaction.invoiceId}
+              title={`Checked by the Branch manager: ${check.checkedBy || "someone"}${check.checkedAt ? ` on ${formatCheckedAt(check.checkedAt)}` : ""}. Click to unlock (removes both checks).`}
+              aria-label="Checked and locked. Click to unlock."
+              className="inline-flex h-5 w-5 items-center justify-center rounded text-emerald-600 hover:bg-emerald-100 disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-900/40"
+            >
+              {unlockingId === transaction.invoiceId ? (
+                <Spinner className="h-3.5 w-3.5" />
+              ) : (
+                <LockIcon />
+              )}
+            </button>
+          ) : (
+            <span
+              title={`Checked by the Branch manager: ${check.checkedBy || "someone"}${check.checkedAt ? ` on ${formatCheckedAt(check.checkedAt)}` : ""}. Locked: it has to be unlocked before it can be changed.`}
+              className="inline-flex h-5 w-5 items-center justify-center text-emerald-600 dark:text-emerald-400"
+            >
+              <LockIcon />
+              <span className="sr-only">Checked and locked</span>
+            </span>
+          )
+        ) : canVerify ? (
+          <input
+            type="checkbox"
+            aria-label={`Check the visit of ${transaction.patientName}`}
+            title={
+              canTick
+                ? "Tick to check this visit, then press Check and lock"
+                : !checksReady
+                  ? "Run the transaction-checks SQL script first."
+                  : (why && !why.ok ? why.reason : undefined)
+            }
+            disabled={!canTick || checking}
+            checked={Boolean(
+              transaction.invoiceId && selected.has(transaction.invoiceId),
+            )}
+            onChange={() =>
+              transaction.invoiceId && toggleOne(transaction.invoiceId)
+            }
+            className="h-4 w-4 rounded border-zinc-300 accent-emerald-600 disabled:opacity-40"
+          />
+        ) : null}
+      </>
+    );
+    const hqCell = (
+      <>
+        {(() => {
+          const stage = approvalStageOf(check);
+          if (stage === "approved") {
+            return (
+              <span
+                title={`Approved by Headquarters: ${check.hqCheckedBy || "someone"}${check.hqCheckedAt ? ` on ${formatCheckedAt(check.hqCheckedAt)}` : ""}.`}
+                className="inline-flex h-5 w-5 items-center justify-center text-sky-600 dark:text-sky-400"
+              >
+                <ApprovedIcon />
+                <span className="sr-only">Approved by Headquarters</span>
+              </span>
+            );
+          }
+          if (stage === "none") {
+            return (
+              <span
+                title="Waits for the Branch manager's check first."
+                className="text-zinc-300 dark:text-zinc-700"
+              >
+                &ndash;
+              </span>
+            );
+          }
+          // Checked by the branch, waiting for Headquarters.
+          if (!canVerifyHq) {
+            return (
+              <span
+                title="Checked by the Branch manager. Waiting for Headquarters."
+                className="text-[11px] font-medium text-amber-600 dark:text-amber-400"
+              >
+                Waiting
+              </span>
+            );
+          }
+          const decision = hqDecision(transaction);
+          return (
+            <input
+              type="checkbox"
+              aria-label={`Approve the visit of ${transaction.patientName} as Headquarters`}
+              title={
+                !hqReady
+                  ? "Run the Headquarters SQL script first."
+                  : decision.ok
+                    ? "Tick to approve this visit as Headquarters, then press Approve"
+                    : decision.reason
+              }
+              disabled={!eligibleHq(transaction) || approving}
+              checked={Boolean(
+                transaction.invoiceId && selectedHq.has(transaction.invoiceId),
+              )}
+              onChange={() =>
+                transaction.invoiceId && toggleOneHq(transaction.invoiceId)
+              }
+              className="h-4 w-4 rounded border-zinc-300 accent-sky-600 disabled:opacity-40"
+            />
+          );
+        })()}
+      </>
+    );
+    const actions = (
+      <RowActionsMenu
+        transaction={transaction}
+        canDelete={canDelete && !checkedLock}
+        isRemoving={removingId === transaction.id}
+        onRemove={() => handleRemove(transaction)}
+        onEdit={() => openEditor(transaction)}
+        editLocked={
+          checkedLock ||
+          (!canDelete &&
+            !canEditCleared &&
+            summary?.status === "Cleared")
+        }
+        lockedNote={
+          checkedLock
+            ? "Checked and locked. Unlock it first (owners and admins, or anyone given Unlock checked transactions)."
+            : undefined
+        }
+      />
+    );
+    return { summary, check, isChecked, branchCell, hqCell, actions };
+  }
+
   return (
     <>
     {checkNotice && (
@@ -690,7 +845,77 @@ export function TransactionsTable({
         </span>
       </div>
     )}
-    <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+    {/* Phones: one card per visit, everything on screen without sideways
+        scrolling. The table takes over from tablet width. */}
+    <ul className="space-y-3 md:hidden" aria-label="Transactions">
+      {transactions.map((transaction) => {
+        const view = rowView(transaction);
+        const { summary, isChecked } = view;
+        return (
+          <li
+            key={transaction.id}
+            className={`rounded-xl border border-zinc-200 p-4 text-sm dark:border-zinc-800 ${
+              isChecked
+                ? "bg-emerald-50/40 dark:bg-emerald-950/20"
+                : "bg-white dark:bg-zinc-950"
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <Link
+                  href={`/cashflow/transactions/${encodeURIComponent(transaction.id)}`}
+                  className="block truncate font-medium text-amber-700 hover:underline dark:text-amber-400"
+                >
+                  {transaction.patientName}
+                </Link>
+                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                  {transaction.date}
+                  {transaction.dentist ? ` · ${transaction.dentist}` : ""}
+                  {summary?.invoiceNumber ? ` · Inv. ${summary.invoiceNumber}` : ""}
+                </p>
+              </div>
+              <div className="shrink-0">{view.actions}</div>
+            </div>
+            <p className="mt-2 break-words text-zinc-700 dark:text-zinc-300">
+              {transaction.procedure}
+            </p>
+            {summary?.loaPending && (
+              <span className="mt-1 block">
+                <LoaPendingBadge />
+              </span>
+            )}
+            <div className="mt-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+              <div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {transaction.paymentType || "No payment method yet"}
+                </p>
+                <p className="font-semibold tabular-nums text-zinc-900 dark:text-zinc-50">
+                  {currencyFormatter.format(transaction.amountPaid)}
+                  <span className="ml-1.5 text-xs font-normal text-zinc-500 dark:text-zinc-400">
+                    net {currencyFormatter.format(transaction.netCollection)}
+                  </span>
+                </p>
+              </div>
+              <BalanceBadge
+                amountPaid={summary ? summary.totalDue : transaction.amountPaid}
+                collected={summary ? summary.collected : 0}
+              />
+            </div>
+            {showCheckColumn && (
+              <div className="mt-3 flex items-center gap-5 border-t border-zinc-100 pt-3 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                <span className="flex items-center gap-2">
+                  Branch {view.branchCell}
+                </span>
+                <span className="flex items-center gap-2">
+                  HQ {view.hqCell}
+                </span>
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+    <div className="hidden overflow-x-auto rounded-lg border border-zinc-200 md:block dark:border-zinc-800">
       <table className="w-full min-w-[900px] text-left text-sm">
         <thead className="bg-zinc-50 text-xs uppercase tracking-wide text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
           <tr>
@@ -761,23 +986,8 @@ export function TransactionsTable({
         </thead>
         <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
           {transactions.map((transaction) => {
-            const summary = transaction.invoiceId
-              ? invoiceSummaries[transaction.invoiceId]
-              : undefined;
-            const check = checkOf(transaction.invoiceId);
-            const isChecked = isVisitLocked(check);
-            // Nobody edits a checked visit directly: unlock it first.
-            const checkedLock = isChecked;
-            const canTick = eligible(transaction);
-            const why =
-              !isChecked && canVerify
-                ? canCheckVisit({
-                    status: summary?.status ?? "",
-                    procedures: [transaction.procedure],
-                    state: "none",
-                  })
-                : null;
-
+            const view = rowView(transaction);
+            const { summary, isChecked } = view;
             return (
               <tr
                 key={transaction.id}
@@ -788,113 +998,10 @@ export function TransactionsTable({
                 {showCheckColumn && (
                   <>
                   <td className="w-20 px-3 py-3 text-center">
-                    {isChecked ? (
-                      canUnlock ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            transaction.invoiceId && void handleUnlock(transaction.invoiceId)
-                          }
-                          disabled={unlockingId === transaction.invoiceId}
-                          title={`Checked by the Branch manager: ${check.checkedBy || "someone"}${check.checkedAt ? ` on ${formatCheckedAt(check.checkedAt)}` : ""}. Click to unlock (removes both checks).`}
-                          aria-label="Checked and locked. Click to unlock."
-                          className="inline-flex h-5 w-5 items-center justify-center rounded text-emerald-600 hover:bg-emerald-100 disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-900/40"
-                        >
-                          {unlockingId === transaction.invoiceId ? (
-                            <Spinner className="h-3.5 w-3.5" />
-                          ) : (
-                            <LockIcon />
-                          )}
-                        </button>
-                      ) : (
-                        <span
-                          title={`Checked by the Branch manager: ${check.checkedBy || "someone"}${check.checkedAt ? ` on ${formatCheckedAt(check.checkedAt)}` : ""}. Locked: it has to be unlocked before it can be changed.`}
-                          className="inline-flex h-5 w-5 items-center justify-center text-emerald-600 dark:text-emerald-400"
-                        >
-                          <LockIcon />
-                          <span className="sr-only">Checked and locked</span>
-                        </span>
-                      )
-                    ) : canVerify ? (
-                      <input
-                        type="checkbox"
-                        aria-label={`Check the visit of ${transaction.patientName}`}
-                        title={
-                          canTick
-                            ? "Tick to check this visit, then press Check and lock"
-                            : !checksReady
-                              ? "Run the transaction-checks SQL script first."
-                              : (why && !why.ok ? why.reason : undefined)
-                        }
-                        disabled={!canTick || checking}
-                        checked={Boolean(
-                          transaction.invoiceId && selected.has(transaction.invoiceId),
-                        )}
-                        onChange={() =>
-                          transaction.invoiceId && toggleOne(transaction.invoiceId)
-                        }
-                        className="h-4 w-4 rounded border-zinc-300 accent-emerald-600 disabled:opacity-40"
-                      />
-                    ) : null}
+                    {view.branchCell}
                   </td>
                   <td className="w-28 px-6 py-3 text-center">
-                    {(() => {
-                      const stage = approvalStageOf(check);
-                      if (stage === "approved") {
-                        return (
-                          <span
-                            title={`Approved by Headquarters: ${check.hqCheckedBy || "someone"}${check.hqCheckedAt ? ` on ${formatCheckedAt(check.hqCheckedAt)}` : ""}.`}
-                            className="inline-flex h-5 w-5 items-center justify-center text-sky-600 dark:text-sky-400"
-                          >
-                            <ApprovedIcon />
-                            <span className="sr-only">Approved by Headquarters</span>
-                          </span>
-                        );
-                      }
-                      if (stage === "none") {
-                        return (
-                          <span
-                            title="Waits for the Branch manager's check first."
-                            className="text-zinc-300 dark:text-zinc-700"
-                          >
-                            &ndash;
-                          </span>
-                        );
-                      }
-                      // Checked by the branch, waiting for Headquarters.
-                      if (!canVerifyHq) {
-                        return (
-                          <span
-                            title="Checked by the Branch manager. Waiting for Headquarters."
-                            className="text-[11px] font-medium text-amber-600 dark:text-amber-400"
-                          >
-                            Waiting
-                          </span>
-                        );
-                      }
-                      const decision = hqDecision(transaction);
-                      return (
-                        <input
-                          type="checkbox"
-                          aria-label={`Approve the visit of ${transaction.patientName} as Headquarters`}
-                          title={
-                            !hqReady
-                              ? "Run the Headquarters SQL script first."
-                              : decision.ok
-                                ? "Tick to approve this visit as Headquarters, then press Approve"
-                                : decision.reason
-                          }
-                          disabled={!eligibleHq(transaction) || approving}
-                          checked={Boolean(
-                            transaction.invoiceId && selectedHq.has(transaction.invoiceId),
-                          )}
-                          onChange={() =>
-                            transaction.invoiceId && toggleOneHq(transaction.invoiceId)
-                          }
-                          className="h-4 w-4 rounded border-zinc-300 accent-sky-600 disabled:opacity-40"
-                        />
-                      );
-                    })()}
+                    {view.hqCell}
                   </td>
                   </>
                 )}
@@ -951,24 +1058,7 @@ export function TransactionsTable({
                 </td>
                 <td className="whitespace-nowrap px-4 py-3 text-right">
                   <div className="flex items-center justify-end">
-                    <RowActionsMenu
-                      transaction={transaction}
-                      canDelete={canDelete && !checkedLock}
-                      isRemoving={removingId === transaction.id}
-                      onRemove={() => handleRemove(transaction)}
-                      onEdit={() => openEditor(transaction)}
-                      editLocked={
-                        checkedLock ||
-                        (!canDelete &&
-                          !canEditCleared &&
-                          summary?.status === "Cleared")
-                      }
-                      lockedNote={
-                        checkedLock
-                          ? "Checked and locked. Unlock it first (owners and admins, or anyone given Unlock checked transactions)."
-                          : undefined
-                      }
-                    />
+                    {view.actions}
                   </div>
                 </td>
               </tr>
@@ -976,8 +1066,8 @@ export function TransactionsTable({
           })}
         </tbody>
       </table>
-      {editModal}
     </div>
+    {editModal}
     </>
   );
 }

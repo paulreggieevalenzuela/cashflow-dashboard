@@ -326,7 +326,7 @@ export function TransactionDetail({
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-        <table className="w-full min-w-[560px] text-left text-sm">
+        <table className="stack-mobile w-full md:min-w-[560px] text-left text-sm">
           <thead className="bg-zinc-50 text-xs uppercase tracking-wide text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
             <tr>
               <th className="px-4 py-3 font-medium">Procedure</th>

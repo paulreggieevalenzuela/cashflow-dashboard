@@ -4,6 +4,49 @@ All notable changes to the ADT Dental Clinic Cashflow app. The version is in
 `package.json` and `src/lib/cashflow/version.ts` (shown at the foot of the Help
 page). Newest first.
 
+## 0.12.1 — 2026-12-17
+
+Commission fixes from the clinic's December check, phones fit the screen, and a new expense category.
+
+### Fixed
+
+- **A line never earns more commission than its amount.** A fixed peso rate
+  bigger than the line is cut down to the line's amount: a Temporary Filling
+  billed ₱100 to Avega with a ₱250 HMO rate now earns ₱100 (Laborte,
+  Dec 1). HMO lines of ₱250 or more still earn ₱250. The Rate column shows
+  "₱250 (HMO), up to the line amount" when this happens.
+- **An own rate overrides only what it sets.** A dentist's own rate that
+  only sets an HMO value (e.g. Dr. Perez's Temporary Filling: ₱250 on HMO,
+  0% otherwise) now keeps the tier's regular rate for cash and other
+  payments. A cash Temporary Filling no longer shows "No rate set" (Sacris,
+  Dec 3: ₱540 at 10% = ₱54). An own rate with a cash % or peso value still
+  wins over the tier.
+
+### Added
+
+- **"Software"** in the expense Particulars (categories).
+
+### Mobile: everything fits the screen
+
+- Checked every page at the smallest phone width (320 px): nothing scrolls
+  sideways any more.
+- **Transactions** shows one card per visit on phones (patient, date,
+  dentist, procedure, amount, balance, the Branch / HQ checks and the ⋯
+  menu); the table comes back from tablet width.
+- Patients, Expenses, Procedures, Recalls, Payment methods, Users,
+  Branches, Deleted items, the visit's procedure lines, the Commission
+  report and Performance tables turn into labelled cards on phones.
+- Pagination drops the First / Last buttons on phones; the HMO billing
+  filters stack.
+- The Day end and HMO billing sheets and the commission rate grids stay as
+  wide tables you can swipe sideways inside their box (they are sheets).
+
+### To do once, after deploying
+
+- Commissions → **Recalculate all commissions** (the procedure VAT types
+  were set by SQL on 17 Dec). This also takes the commission off HMO
+  consultations saved before 0.11.0 (Tan, Maderazo, Tolosa, Salarda...).
+
 ## 0.12.0 — 2026-12-01
 
 Monthly collected sales, totals on the Transactions list, and procedures picked from the price list.

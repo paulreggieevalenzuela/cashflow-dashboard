@@ -259,3 +259,54 @@ body {
     overscroll-behavior-y: none;
   }
 }
+
+/* Phones: a table marked `stack-mobile` shows one card per row, each cell
+   with its column name in front (labels set by StackedTables). Wide tables
+   then fit the screen instead of scrolling sideways. */
+@media (max-width: 767px) {
+  table.stack-mobile {
+    min-width: 0 !important;
+  }
+  table.stack-mobile thead {
+    display: none;
+  }
+  table.stack-mobile,
+  table.stack-mobile tbody,
+  table.stack-mobile tfoot,
+  table.stack-mobile tr {
+    display: block;
+    width: 100%;
+  }
+  table.stack-mobile tr {
+    padding: 0.75rem 1rem;
+  }
+  table.stack-mobile td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.2rem 0 !important;
+    text-align: right !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  table.stack-mobile td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    max-width: 45%;
+    text-align: left;
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+    color: var(--color-zinc-500);
+  }
+  table.stack-mobile td[data-label=""]::before {
+    content: none;
+  }
+  table.stack-mobile td[data-label=""] {
+    justify-content: flex-end;
+  }
+  table.stack-mobile td:empty {
+    display: none;
+  }
+}

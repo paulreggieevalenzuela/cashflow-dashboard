@@ -124,12 +124,12 @@ export default async function HmoBillingPage({
         method="get"
         className="flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950 sm:flex-row sm:flex-wrap sm:items-center"
       >
-        <label className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
+        <label className="flex w-full items-center gap-2 text-sm text-zinc-600 sm:w-auto dark:text-zinc-400">
           HMO
           <select
             name="hmo"
             defaultValue={hmo}
-            className="select-chevron rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+            className="select-chevron min-w-0 flex-1 rounded-lg sm:flex-none border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
           >
             <option value="">All HMOs (preview only)</option>
             {hmoPaymentNames().map((name) => (
@@ -139,13 +139,13 @@ export default async function HmoBillingPage({
             ))}
           </select>
         </label>
-        <label className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
+        <label className="flex w-full items-center gap-2 text-sm text-zinc-600 sm:w-auto dark:text-zinc-400">
           Branch
           <select
             name="branch"
             defaultValue={scope.branchId ?? "all"}
             disabled={scope.locked}
-            className="select-chevron rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+            className="select-chevron min-w-0 flex-1 rounded-lg sm:flex-none border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
           >
             {scope.allowedBranchIds === null && (
               <option value="all">All branches (preview only)</option>
@@ -166,7 +166,7 @@ export default async function HmoBillingPage({
         {scope.locked && (
           <input type="hidden" name="branch" value={scope.branchId ?? ""} />
         )}
-        <label className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
+        <label className="flex w-full items-center gap-2 text-sm text-zinc-600 sm:w-auto dark:text-zinc-400">
           From
           <input
             type="date"
@@ -174,10 +174,10 @@ export default async function HmoBillingPage({
             defaultValue={from}
             max={today}
             required
-            className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+            className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 sm:flex-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
           />
         </label>
-        <label className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
+        <label className="flex w-full items-center gap-2 text-sm text-zinc-600 sm:w-auto dark:text-zinc-400">
           To
           <input
             type="date"
@@ -185,7 +185,7 @@ export default async function HmoBillingPage({
             defaultValue={to}
             max={today}
             required
-            className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+            className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 sm:flex-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
           />
         </label>
         <button

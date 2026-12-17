@@ -66,6 +66,8 @@ export const EXPENSE_CATEGORIES = [
   "Vat",
   "Commission",
   "Incentives",
+  // Added December 2026 at the clinic's request.
+  "Software",
 ] as const;
 export type ExpenseCategoryOption = (typeof EXPENSE_CATEGORIES)[number];
 

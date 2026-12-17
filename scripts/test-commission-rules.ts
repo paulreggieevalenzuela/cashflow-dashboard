@@ -82,6 +82,22 @@ async function main() {
   check("unlinked line: name rule (Consultation = Non-VAT)", calc.commissionForLine({ ...line, procedureId: "P9", procedure: "Consultation" }, { ...vatMaps, tier: new Map([["1:P9", tier10]]) }).main === 112);
   check("PWD line on a VAT procedure: still the full amount", calc.commissionForLine({ ...line, procedureId: "P2", vatType: "vat_exempt" }, vatMaps).main === 336);
   check("stored VAT type normalises", pricing.toProcedureVatType("vat") === "vat" && pricing.toProcedureVatType("non_vat") === "non_vat" && pricing.toProcedureVatType("vat_exempt") === "non_vat" && pricing.toProcedureVatType(null) === "non_vat");
+  // A line never earns more than its amount (clinic, Dec 2026).
+  check("cap: ₱250 HMO rate on a ₱100 Avega Temporary Filling earns ₱100", pricing.computeCommission(100, "Avega", { ...tier10, hmoPesoValue: 250 }, { procedureName: "Temporary Filling" }) === 100);
+  check("cap: same rate on a ₱250+ HMO line still earns ₱250", pricing.computeCommission(300, "Maxicare", { ...tier10, hmoPesoValue: 250 }, { procedureName: "Temporary Filling" }) === 250);
+  check("cap: Rate column says it was capped", d(100, "Avega", { ...tier10, hmoPesoValue: 250 }, "Temporary Filling") === "₱250 (HMO), up to the line amount", d(100, "Avega", { ...tier10, hmoPesoValue: 250 }, "Temporary Filling"));
+  check("cap: a flat cash peso rate is capped too", pricing.computeCommission(20, "Cash", { ...tier10, pesoValue: 30 }, { procedureName: "Periapical Xray" }) === 20);
+  check("cap: percent rates are never affected", pricing.computeCommission(1120, "Cash", tier20, { procedureName: "Ortho Adj" }) === 200);
+  check("cap: a ₱0 line earns ₱0", pricing.computeCommission(0, "Avega", { ...tier10, hmoPesoValue: 250 }, { procedureName: "Temporary Filling" }) === 0);
+  check("cap: line with withholding tax capped at amount less tax", calc.commissionForLine({ dentistUserId: "D1", procedureId: "PX", procedure: "Temporary Filling", paymentType: "Avega", amountPaid: 100, vatType: "non_vat", withholdingTax: 10 }, { ...maps, individual: new Map([["D1:PX", { ratePercent: 0, hmoRatePercent: null, hmoPesoValue: 250 }]]) }).main === 90);
+  // An own rate that only sets the HMO value keeps the tier's rate for cash (Dec 2026).
+  const hmoOnly = { ...maps, individual: new Map([["D1:P1", { ratePercent: 0, hmoRatePercent: null, hmoPesoValue: 250 }]]) };
+  const tfCash = { dentistUserId: "D1", procedureId: "P1", procedure: "Temporary Filling", paymentType: "Cash", amountPaid: 540, vatType: "non_vat" };
+  check("own HMO-only rate: cash Temporary Filling earns the tier's 10% (₱54), not ₱0", calc.commissionForLine(tfCash, hmoOnly).main === 54, calc.commissionForLine(tfCash, hmoOnly));
+  check("own HMO-only rate: HMO line still earns its ₱250", calc.commissionForLine({ ...tfCash, paymentType: "Maxicare", amountPaid: 300 }, hmoOnly).main === 250);
+  check("own HMO-only rate: Avega ₱100 line earns ₱100 (capped)", calc.commissionForLine({ ...tfCash, paymentType: "Avega", amountPaid: 100 }, hmoOnly).main === 100);
+  check("own cash rate set: it wins over the tier", calc.commissionForLine({ ...tfCash, procedureId: "P2" }, maps).main === 162);
+  check("own rate, no tier: unchanged (0% = nothing)", calc.commissionForLine({ ...tfCash, dentistUserId: "D9" }, { ...hmoOnly, individual: new Map([["D9:P1", { ratePercent: 0, hmoRatePercent: null, hmoPesoValue: 250 }]]) }).main === 0);
   // HMO Consultation: no commission (clinic, Nov 2026).
   check("HMO Consultation: ₱0 even with an HMO peso rate", pricing.computeCommission(500, "Maxicare", { ...tier10, hmoPesoValue: 100 }, { procedureName: "Consultation" }) === 0);
   check("HMO Consultation: Rate column says why", d(500, "Maxicare", tier10, "Consultation") === "None (HMO consultation)");
