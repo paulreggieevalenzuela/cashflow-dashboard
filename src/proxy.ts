@@ -5,8 +5,30 @@ const DASHBOARD_PATH = "/cashflow";
 const LOGIN_PATH = "/login";
 const CHANGE_PASSWORD_PATH = "/change-password";
 
+/**
+ * Maintenance mode: set MAINTENANCE_MODE=1 for an environment in Vercel and
+ * redeploy. Every page shows public/maintenance.html (503) and every
+ * /api/cashflow call is refused, so nobody can enter data. /api/health keeps
+ * answering. Remove the variable and redeploy to open the app again.
+ */
+const MAINTENANCE = process.env.MAINTENANCE_MODE === "1";
+
 export default rawAuth((request) => {
   const { pathname } = request.nextUrl;
+
+  if (MAINTENANCE) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json(
+        { error: "The system is under maintenance. Try again shortly." },
+        { status: 503, headers: { "Retry-After": "600", "Cache-Control": "no-store" } },
+      );
+    }
+    return NextResponse.rewrite(new URL("/maintenance.html", request.url), {
+      status: 503,
+      headers: { "Retry-After": "600", "Cache-Control": "no-store" },
+    });
+  }
+
   const isSignedIn = Boolean(request.auth);
   const mustChangePassword = Boolean(request.auth?.user?.mustChangePassword);
 
@@ -60,5 +82,14 @@ export default rawAuth((request) => {
 });
 
 export const config = {
-  matcher: ["/", "/login", "/cashflow/:path*", "/change-password"],
+  matcher: [
+    "/",
+    "/login",
+    "/cashflow/:path*",
+    "/change-password",
+    "/forgot-password",
+    "/register",
+    // Only in maintenance mode does the proxy do anything for these.
+    "/api/cashflow/:path*",
+  ],
 };
