@@ -20,7 +20,8 @@
     "db:move:1-install-tools": "brew install libpq && \"$(brew --prefix libpq)/bin/pg_dump\" --version",
     "db:move:2-nonprod": "bash ./scripts/move-database.sh --nonprod-only",
     "db:move:3-production": "bash ./scripts/move-database.sh --prod-only",
-    "db:move:check": "bash ./scripts/move-database.sh --check"
+    "db:move:check": "bash ./scripts/move-database.sh --check",
+    "db:local:nonprod": "bash ./scripts/use-local-database.sh"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",

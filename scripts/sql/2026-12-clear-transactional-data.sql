@@ -5,16 +5,16 @@
 --   visits/invoices, procedure lines (transactions), payments, invoice status
 --   history, invoice HMO details, branch/HQ checks, HMO billings (+ lines,
 --   employers), files attached to visits or payments, trash entries for
---   visits/lines/payments/visit files, and the audit entries of visits,
---   payments and HMO billings.
+--   visits/lines/payments/visit files, and the whole audit trail.
 --
 -- KEEPS
 --   users, roles/overrides, user branches, branches, procedures, price
 --   history, HMO prices, commission tiers and rates, discount types, payment
 --   methods, sales targets, patients (+ their HMOs), suppliers, expenses and
---   their files, expense trash entries, audit entries for patients, expenses,
---   users and commission settings, sign-in history, HMO billing number
+--   their files, expense trash entries, sign-in history, HMO billing number
 --   counters (so a new billing never reuses a number already sent to an HMO).
+--
+-- AUDIT TRAIL: cleared completely (Paul, Dec 26); one line records the clean-up.
 --
 -- BEFORE RUNNING
 --   1. Take a backup: a Neon branch of the database AND a pg_dump file
@@ -42,17 +42,14 @@ UNION ALL SELECT 'DELETE attachments on visits/payments', count(*) FROM "attachm
 UNION ALL SELECT 'DELETE deleted_items (visit trash)',    count(*) FROM "deleted_items"
            WHERE "kind" IN ('visit', 'line', 'payment')
               OR ("kind" = 'attachment' AND coalesce("snapshot"->'attachments'->0->>'expenseId', '') = '')
-UNION ALL SELECT 'DELETE audit_log (visits/payments/HMO billing)', count(*) FROM "audit_log"
-           WHERE "entity_type" IN ('invoice', 'payment', 'hmo_billing', 'transaction', 'visit')
+UNION ALL SELECT 'DELETE audit_log (all)',            count(*) FROM "audit_log"
 UNION ALL SELECT 'KEEP patients',                         count(*) FROM "patients"
 UNION ALL SELECT 'KEEP patient_hmos',                     count(*) FROM "patient_hmos"
 UNION ALL SELECT 'KEEP expenses',                         count(*) FROM "expenses"
 UNION ALL SELECT 'KEEP attachments on expenses',          count(*) FROM "attachments" WHERE "expense_id" IS NOT NULL
 UNION ALL SELECT 'KEEP suppliers',                        count(*) FROM "suppliers"
 UNION ALL SELECT 'KEEP procedures',                       count(*) FROM "procedures"
-UNION ALL SELECT 'KEEP users',                            count(*) FROM "users"
-UNION ALL SELECT 'KEEP audit_log (other)',                count(*) FROM "audit_log"
-           WHERE "entity_type" NOT IN ('invoice', 'payment', 'hmo_billing', 'transaction', 'visit');
+UNION ALL SELECT 'KEEP users',                            count(*) FROM "users";
 
 -- ── 2. Apply (one transaction: all or nothing) ───────────────────────
 BEGIN;
@@ -79,14 +76,13 @@ DELETE FROM "deleted_items"
 WHERE "kind" IN ('visit', 'line', 'payment')
    OR ("kind" = 'attachment' AND coalesce("snapshot"->'attachments'->0->>'expenseId', '') = '');
 
--- Audit trail of visits, payments and HMO billings.
-DELETE FROM "audit_log"
-WHERE "entity_type" IN ('invoice', 'payment', 'hmo_billing', 'transaction', 'visit');
+-- The whole audit trail.
+DELETE FROM "audit_log";
 
 -- One line in the audit trail saying what was done.
 INSERT INTO "audit_log" ("user_name", "action", "entity_type", "summary")
 VALUES ('System', 'data.cleared', 'system',
-        'Transactional data cleared (visits, payments, HMO billings). Setup, patients and expenses kept.');
+        'Transactional data cleared (visits, payments, HMO billings, audit trail). Setup, users, procedures, patients and expenses kept.');
 
 COMMIT;
 
